@@ -92,6 +92,19 @@ const BASE = process.env.BASE || 'http://localhost:8765';
   if (await p.locator('#f-nombre').inputValue() !== 'Bacalao') fallas.push('No volvió a abrir el producto juntado');
   const w0 = await p.evaluate(() => document.documentElement.scrollWidth); if (w0 > 361) fallas.push('Editor se sale de la pantalla: ' + w0);
   await p.click('#ed-cancel'); await p.waitForTimeout(200);
+  // 5c) Yobel cambió el nombre de una presentación («750ml» → «750 ml»): reemplaza la vieja, no la repite
+  datos.productos.push({ id: 'ts', nombre: 'Aceite de Oliva - Tierra Santa', categoria: 'Grasas', emoji: '🫒', presentaciones: [
+    { texto: '1L', precio: 20, ref: 'Aceite de Oliva - Tierra Santa|||1L||', stock: 4 },
+    { texto: '750ml', precio: 15, ref: 'Aceite de Oliva - Tierra Santa|||750ml||', stock: 2, medida: 'l', sin_actualizar: '2026-11-30T12:00:00Z' } ] });
+  datos.nuevos = [{ ref: 'Aceite de Oliva - Tierra Santa|||750 ml||', producto: 'Aceite de Oliva - Tierra Santa', categoria: 'Grasas', precio: 16, stock: 9, texto: '750 ml' }];
+  await p.reload(); await p.waitForTimeout(1500);
+  await p.click('#tab-catalogo'); await p.waitForTimeout(300);
+  const tit = p.locator('.cola-item', { hasText: 'Tierra Santa' });
+  await tit.locator('[data-cola-buscar]').fill('tierra'); await p.waitForTimeout(200);
+  await tit.locator('[data-cola="var-elegir"]').first().click(); await p.waitForTimeout(900);
+  const ts = guardado.p_datos.productos.find(x => x.id === 'ts');
+  const tsp = ts ? ts.presentaciones.map(v => v.texto + '=' + v.precio + (v.sin_actualizar ? '⏸' : '') + (v.medida ? '/' + v.medida : '')).join('|') : '';
+  if (tsp !== '1L=20|750 ml=16/l' || ts.nombre !== 'Aceite de Oliva - Tierra Santa') fallas.push('Presentación repetida: ' + tsp + ' · ' + (ts && ts.nombre));
   // 6) emojis: 🌰 y 🥑 fijos, y el que ya usa un producto (🥭, escrito con el teclado) sale como botón
   await p.locator('[data-edit="jamon"]').click(); await p.waitForTimeout(300);
   const ems = await p.locator('#emojis button').evaluateAll(bs => bs.map(x => x.dataset.em));

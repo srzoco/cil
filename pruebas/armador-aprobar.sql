@@ -90,6 +90,22 @@ do $$ declare p jsonb; begin
   if (select jsonb_array_length(datos->'nuevos') from armador_datos where id = 1) <> 0 then raise exception 'FALLO: la variante sigue en la fila'; end if;
 end $$;
 set role authenticated;
+-- 3c. variante que reemplaza una presentación que ya no está en Yobel («750ml» → «750 ml»)
+reset role;
+update armador_datos set datos = jsonb_set(datos, '{nuevos}', '[{"ref":"TS|||750 ml||","producto":"TS","precio":16,"stock":9}]') where id = 1;
+update armador_datos set datos = jsonb_set(datos, '{productos}', (datos->'productos') || '[{"id":"ts","nombre":"TS","presentaciones":[{"texto":"1L","precio":20,"ref":"TS|||1L||"},{"texto":"750ml","precio":15,"ref":"TS|||750ml||","sin_actualizar":"2026-11-30"}]}]') where id = 1;
+set role authenticated;
+do $$ begin
+  -- la que sigue en Yobel (1L) no se puede quitar
+  begin perform armador_cola('variante', '{TS|||750 ml||}', '{"id":"ts","nombre":"TS","presentaciones":[{"texto":"750 ml","precio":16,"ref":"TS|||750 ml||"}]}');
+    raise exception 'FALLO: quitó una presentación que sigue en Yobel'; exception when others then if sqlerrm like 'FALLO%' then raise; end if; end;
+  perform armador_cola('variante', '{TS|||750 ml||}', '{"id":"ts","nombre":"TS","presentaciones":[{"texto":"1L","precio":20,"ref":"TS|||1L||"},{"texto":"750 ml","precio":16,"ref":"TS|||750 ml||"}]}');
+end $$;
+reset role;
+do $$ begin
+  if (select jsonb_array_length(x->'presentaciones') from armador_datos, jsonb_array_elements(datos->'productos') x where id = 1 and x->>'id' = 'ts') <> 2 then raise exception 'FALLO: no reemplazó la vieja'; end if;
+end $$;
+set role authenticated;
 -- 4. el acceso «catalogo» (se quita en Equipo → Personas): edita el catálogo y el descuento del día; sin él, no
 do $$ begin
   begin perform fijar_descuento(40); raise exception 'FALLO: fijó el descuento sin «catalogo»'; exception when others then if sqlerrm like 'FALLO%' then raise; end if; end;

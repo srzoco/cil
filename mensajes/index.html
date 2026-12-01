@@ -1496,8 +1496,17 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     const nombre = comun ? comun + (marca ? ' - ' + marca : '') : base.nombre;
     const pre = p => comun ? distintivo(p.nombre, comun, marca) : (p === base ? '' : p.nombre);
     const vacio = v => v == null || String(v).trim() === '';
-    const pres = base.presentaciones.map(v => v.ref ? Object.assign({}, v, { texto: conPrefijo(pre(base), v.texto) }) : v)
-      .concat(...otros.map(o => o.presentaciones.map(v => Object.assign({}, v, { texto: conPrefijo(pre(o), v.texto) }))));
+    const pres = base.presentaciones.map(v => v.ref ? Object.assign({}, v, { texto: conPrefijo(pre(base), v.texto) }) : v);
+    // Misma presentación con otro código («750ml» y «750 ml»): la que ya no está en Yobel se reemplaza, no se repite
+    const kp = t => norm(t).replace(/[^a-z0-9]+/g, '');
+    otros.forEach(o => o.presentaciones.forEach(v0 => {
+      const v = Object.assign({}, v0, { texto: conPrefijo(pre(o), v0.texto) });
+      const j = pres.findIndex(x => x.ref && kp(x.texto) === kp(v.texto) && (x.sin_actualizar || v.sin_actualizar));
+      if (j < 0) { pres.push(v); return; }
+      if (v.sin_actualizar && !pres[j].sin_actualizar) return;        // la vieja es la que llega: sobra
+      const md = medidaDe(pres[j]);
+      pres[j] = Object.assign(v, md && md !== 'kg' ? { medida: md, kilo: false } : {});   // se queda la medida elegida a mano
+    }));
     const sumar = k => lista.map(p => p[k]).filter((x, i, a) => !vacio(x) && a.indexOf(x) === i).join('\n\n');
     const descs = lista.map((p, i) => vacio(p.descripcion) ? '' : (i && pre(p) ? pre(p) + ': ' : '') + p.descripcion);
     return Object.assign({}, base, {

@@ -4539,12 +4539,13 @@ begin
     select p into viejo from jsonb_array_elements(coalesce(d->'productos', '[]')) p where p->>'id' = p_producto->>'id' limit 1;
     if p_accion = 'variante' then
       -- variante (pedido de Sara, 1/12/2026): se conserva todo lo del producto y se le agregan las presentaciones nuevas.
-      -- Códigos permitidos: los que ya tenía + los de la fila; ninguno de los que tenía se pierde; ficha, usos y notas no cambian.
+      -- Códigos permitidos: los que ya tenía + los de la fila; no se pierde ninguno de los que siguen en Yobel; ficha, usos y notas no cambian.
       if viejo is null then raise exception 'Ese producto ya no está en el armador: recarga la página.'; end if;
       if exists (select 1 from jsonb_array_elements(p_producto->'presentaciones') v where coalesce(v->>'ref', '') <> ''
                   and not ((v->>'ref') = any (p_refs))
                   and not exists (select 1 from jsonb_array_elements(viejo->'presentaciones') o where o->>'ref' = v->>'ref'))
          or exists (select 1 from jsonb_array_elements(viejo->'presentaciones') o where coalesce(o->>'ref', '') <> ''
+                  and not (o ? 'sin_actualizar')   -- la que ya no está en Yobel sí se puede reemplazar por la nueva
                   and not exists (select 1 from jsonb_array_elements(p_producto->'presentaciones') v where v->>'ref' = o->>'ref'))
          or exists (select 1 from unnest(p_refs) x
                   where not exists (select 1 from jsonb_array_elements(p_producto->'presentaciones') v where v->>'ref' = x))
