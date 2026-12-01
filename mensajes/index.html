@@ -1327,20 +1327,23 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     const inf = S.pending.res.informe;
     const li = a => a.map(x => `<li>${x}</li>`).join('');
     const sec = (title, items, open) => items.length ? `<details ${open ? 'open' : ''}><summary>${title} (${items.length})</summary><ul class="scroll">${li(items)}</ul></details>` : '';
+    const soloPrecio = inf.cambios.filter(c => Number(c.antes) !== Number(c.despues)), soloMedida = inf.cambios.filter(c => Number(c.antes) === Number(c.despues));
     const nothing = !inf.cambios.length && !inf.nuevos.length && !inf.eliminadas.length && !(inf.categorias || []).length && !(inf.descripciones || []).length;
     box.innerHTML = `
       <h3>Revisa antes de publicar</h3>
       <p class="hint" style="margin:0">${esc(S.pending.archivo)} · ${inf.filas} filas leídas</p>
       <div class="tally">
-        <span class="pill up">${inf.cambios.length === 1 ? '1 precio cambia' : inf.cambios.length + ' precios cambian'}</span>
+        <span class="pill up">${soloPrecio.length === 1 ? '1 precio cambia' : soloPrecio.length + ' precios cambian'}</span>
+        ${soloMedida.length ? `<span class="pill">${soloMedida.length === 1 ? '1 pasa a precio por kilo' : soloMedida.length + ' pasan a precio por kilo'}</span>` : ''}
         <span class="pill">${inf.nuevos.length === 1 ? '1 nuevo por aprobar' : inf.nuevos.length + ' nuevos por aprobar'}</span>
         <span class="pill">${inf.eliminadas.length === 1 ? '1 no vino en el archivo' : inf.eliminadas.length + ' no vinieron en el archivo'}</span>
         ${inf.raros.length ? `<span class="pill alert">${inf.raros.length === 1 ? '1 con precio sospechoso' : inf.raros.length + ' con precio sospechoso'}</span>` : ''}
       </div>
       ${sec('Categorías corregidas en Yobel', (inf.categorias || []).map(c => `${esc(c.nombre)}: ${esc(c.antes || 'Sin categoría')} → <strong>${esc(c.despues)}</strong>`), true)}
       ${sec('Descripciones de Yobel (el bot las usa)', (inf.descripciones || []).map(c => `${esc(c.nombre)}${c.nueva ? ' · nueva' : ' · cambió'}`))}
-      ${sec('Precios que cambian', inf.cambios.map(c => `${esc(c.nombre)}${c.texto ? ' · ' + esc(c.texto) : ''}: ${money(c.antes)} → <strong>${money(c.despues)}</strong>${medidaTxt(c)}`), true)}
-      ${sec('Nuevos por aprobar: «Publicar cambios» NO los agrega; después los apruebas uno por uno arriba del catálogo', inf.nuevos.map(esc))}
+      ${sec('Precios que cambian', soloPrecio.map(c => `${esc(c.nombre)}${c.texto ? ' · ' + esc(c.texto) : ''}: ${money(c.antes)} → <strong>${money(c.despues)}</strong>${medidaTxt(c)}`), true)}
+      ${sec('Mismo precio, ahora por kilo (así viene la unidad en Yobel)', soloMedida.map(c => `${esc(c.nombre)}${c.texto ? ' · ' + esc(c.texto) : ''}: <strong>${money(c.despues)}</strong>${medidaTxt(c)}`))}
+      ${sec('Nuevos por aprobar: «Publicar cambios» NO los agrega. Después salen arriba del catálogo con «Agregar», «+ Variante», «Mismo, otro nombre» o «No agregar»', inf.nuevos.map(esc))}
       ${sec('No vinieron en el archivo: no se borran, quedan con «stock sin actualizar» (revísalos en Yobel)', inf.eliminadas.map(x => esc(x.nombre) + (x.texto ? ' · ' + esc(x.texto) : '')))}
       ${sec('No se cargaron por precio sospechoso (revísalos en la web)', inf.raros.map(x => esc(x.producto) + (x.texto ? ' · ' + esc(x.texto) : '') + ': $' + esc(x.precio)), true)}
       ${inf.piezas ? `<p class="hint" style="margin:0">${inf.piezas} productos descontinuados (con «V» delante del nombre) no se cargan.</p>` : ''}
