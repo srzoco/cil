@@ -98,6 +98,7 @@ jobs:
           node pruebas/armador-costo.js
           node pruebas/armador-unir.js
           node pruebas/armador-cola.js
+          node pruebas/armador-variantes.js
           node pruebas/armador-yobel.js
           node pruebas/armador-descripcion.js
           node pruebas/armador-orden.js

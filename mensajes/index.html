@@ -121,6 +121,10 @@ textarea.field{resize:vertical}
 .cola-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .cola-head h3{margin:0;font-size:16px}
 .cola-item{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:6px}
+.var-p{display:flex;gap:10px;align-items:flex-start;font-size:14px;padding:8px 0;border-top:1px solid var(--line);cursor:pointer}
+.var-p input{width:20px;height:20px;flex:none;margin-top:1px}
+.var-p small{display:block;color:var(--muted)}
+.var-prev{margin:0;font-size:14px;background:var(--surface-2);border-radius:10px;padding:8px 10px;overflow-wrap:anywhere}
 .cola-acc{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .cola-buscar{margin-top:8px}
 .cola-res{display:flex;flex-direction:column;gap:4px;margin-top:6px}
@@ -902,6 +906,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
         <p id="csv-err" class="err" role="alert" hidden></p>
         <div id="report" class="report" hidden></div>
         <section id="cola" class="cola aprueba-only" hidden></section>
+        <section id="variantes" class="cola owner-only" hidden></section>
         <input id="cq" class="field" type="search" placeholder="Buscar en el catálogo…" autocomplete="off" aria-label="Buscar en el catálogo">
         <div id="clist" class="clist"></div>
 
@@ -1191,6 +1196,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
       list.innerHTML = items.length ? html : `<p class="empty">Ningún producto coincide con «${esc(S.cq)}».</p>`;
     }
     renderCola();
+    renderVariantesGrupo();
     const st = S.ajustes;
     if (document.activeElement !== $('#pie')) $('#pie').value = st.pie != null ? st.pie : DEF.pie;
     if (document.activeElement !== $('#pv')) $('#pv').value = st.preguntaVarios != null ? st.preguntaVarios : DEF.preguntaVarios;
@@ -1439,48 +1445,127 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
   /* ---------- Variantes: en Yobel son productos separados (Bacalao Gadus Morhua / Bacalao Molva), aquí uno solo ----------
      Se conserva todo lo del producto (sus presentaciones, ficha, usos…) y se le agregan las del otro.
      Nombre = las palabras que tienen en común («Bacalao»); cada presentación lleva delante lo que la distingue («Molva»). */
-  function tokens(t){ return String(t || '').trim().split(/\s+/).filter(Boolean); }
+  const esGuion = w => w === '-' || w === '–';
+  function tokens(t){ return String(t || '').trim().replace(/\s*([-–])\s+|\s+([-–])\s*/g, ' - ').split(/\s+/).filter(Boolean); }
   function claveTok(w){ return norm(w).replace(/[^a-z0-9]+/g, ''); }
   function limpiarNombre(ws){
     const out = [];
-    ws.forEach(w => { if (w === '-' && (!out.length || out[out.length - 1] === '-')) return; out.push(w); });
-    while (out.length && out[out.length - 1] === '-') out.pop();
+    ws.forEach(w => { if (esGuion(w) && (!out.length || esGuion(out[out.length - 1]))) return; out.push(esGuion(w) ? '-' : w); });
+    while (out.length && esGuion(out[out.length - 1])) out.pop();
     return out.join(' ');
   }
-  function nombreComun(a, b){
-    const kb = new Set(tokens(b).map(claveTok)), tb = tokens(b).includes('-');
-    const com = limpiarNombre(tokens(a).filter(w => w === '-' ? tb : kb.has(claveTok(w))));
+  // Marca = lo que va después del último « - » (o « – »); sin guion, no tiene
+  const RE_MARCA = /(?:\s[-–]\s*|\s*[-–]\s)([^-–]+)$/;
+  function marcaTxt(n){ const m = String(n || '').match(RE_MARCA); return m ? m[1].trim() : ''; }
+  function sinMarca(n){ return String(n || '').replace(RE_MARCA, '').trim(); }
+  const CONECTOR = new Set(['de', 'del', 'en', 'con', 'y', 'la', 'el', 'a']);
+  function sinPuntas(ws){ ws = ws.slice(); while (ws.length && CONECTOR.has(norm(ws[0]))) ws.shift(); while (ws.length && CONECTOR.has(norm(ws[ws.length - 1]))) ws.pop(); return ws; }
+  // Palabras en común (en el orden del primero), sin la marca ni «de»/«en» sueltos en las puntas
+  function nombreComun(nombres){
+    let com = tokens(sinMarca(nombres[0])).filter(w => !esGuion(w));
+    nombres.slice(1).forEach(n => { const k = new Set(tokens(sinMarca(n)).map(claveTok)); com = com.filter(w => k.has(claveTok(w))); });
+    com = sinPuntas(com).join(' ');
     return palabras(com).length ? com : '';   // solo «de» o «el» en común no sirve
   }
-  function distintivo(nombre, comun){
-    const kc = new Set(tokens(comun).map(claveTok));
-    return tokens(nombre).filter(w => w !== '-' && claveTok(w) && !kc.has(claveTok(w))).join(' ');
+  function distintivo(nombre, comun, marca){
+    const kc = new Set(tokens(comun).concat(tokens(marca)).map(claveTok));
+    return sinPuntas(tokens(nombre).filter(w => !esGuion(w) && claveTok(w) && !kc.has(claveTok(w)))).join(' ');
   }
   function conPrefijo(pre, texto){
     texto = String(texto || '').trim();
     if (!pre || norm(texto).includes(norm(pre))) return texto;
+    if (texto && norm(pre).includes(norm(texto))) return pre;
     return texto ? pre + ' ' + texto : pre;
   }
-  function unirVariante(base, otro){
-    const comun = nombreComun(base.nombre, otro.nombre);
-    const nombre = comun || base.nombre;
-    const preBase = comun ? distintivo(base.nombre, nombre) : '';
-    const preOtro = comun ? distintivo(otro.nombre, nombre) : otro.nombre;
-    const pres = base.presentaciones.map(v => v.ref ? Object.assign({}, v, { texto: conPrefijo(preBase, v.texto) }) : v)
-      .concat(otro.presentaciones.map(v => Object.assign({}, v, { texto: conPrefijo(preOtro, v.texto) })));
+  // Junta varios: el primero se queda (su id, contador de uso del bot, ficha…); los demás pasan a ser presentaciones suyas
+  function unirVariantes(lista){
+    const base = lista[0], otros = lista.slice(1);
+    const marca = lista.map(p => marcaTxt(p.nombre)).find(Boolean) || '';
+    const comun = nombreComun(lista.map(p => p.nombre));
+    const nombre = comun ? comun + (marca ? ' - ' + marca : '') : base.nombre;
+    const pre = p => comun ? distintivo(p.nombre, comun, marca) : (p === base ? '' : p.nombre);
     const vacio = v => v == null || String(v).trim() === '';
+    const pres = base.presentaciones.map(v => v.ref ? Object.assign({}, v, { texto: conPrefijo(pre(base), v.texto) }) : v)
+      .concat(...otros.map(o => o.presentaciones.map(v => Object.assign({}, v, { texto: conPrefijo(pre(o), v.texto) }))));
+    const sumar = k => lista.map(p => p[k]).filter((x, i, a) => !vacio(x) && a.indexOf(x) === i).join('\n\n');
+    const descs = lista.map((p, i) => vacio(p.descripcion) ? '' : (i && pre(p) ? pre(p) + ': ' : '') + p.descripcion);
     return Object.assign({}, base, {
       nombre,
+      emoji: vacio(base.emoji) || base.emoji === '🔹' ? (otros.map(o => o.emoji).find(e => e && e !== '🔹') || base.emoji) : base.emoji,
       pregunta: vacio(base.pregunta) ? '¿Cuál le interesa?' : base.pregunta,
-      descripcion: [base.descripcion, otro.descripcion && otro.descripcion !== base.descripcion ? (preOtro ? preOtro + ': ' : '') + otro.descripcion : '']
-        .filter(x => !vacio(x)).join('\n\n').slice(0, 3000),
-      ficha: [base.ficha, otro.ficha].filter(x => !vacio(x)).join('\n\n'),
-      usos: [base.usos, otro.usos].filter(x => !vacio(x)).join('\n\n'),
-      notas: [base.notas, otro.notas].filter(x => !vacio(x)).join('\n\n'),
-      bajo_pedido: !!(base.bajo_pedido || otro.bajo_pedido),
+      descripcion: descs.filter((x, i, a) => !vacio(x) && a.indexOf(x) === i).join('\n\n').slice(0, 3000),
+      ficha: sumar('ficha'), usos: sumar('usos'), notas: sumar('notas'),
+      bajo_pedido: lista.some(p => p.bajo_pedido),
       presentaciones: pres,
       actualizado: new Date().toISOString()
     });
+  }
+  function unirVariante(base, otro){ return unirVariantes([base, otro]); }
+
+  /* ---------- Posibles variantes por revisar (1/12/2026, Sara y Adolfo aprueban uno por uno) ----------
+     Misma categoría, misma marca (o sin marca), misma primera palabra y la mitad o más de las palabras del nombre
+     (sin tamaños: «1/4», «3 Kg», «Cuña»…). «No son variantes» queda guardado en datos.no_variantes. */
+  const PAL_GEN = new Set(['caja', 'bulto', 'saco', 'ruota', 'productos', 'con', 'del', 'los', 'las', 'para', 'por', 'tipo', 'und', 'unidades', 'unidad', 'media', 'mitad', 'pieza', 'torta', 'cuna', 'barra', 'corte', 'centro', 'aprox']);
+  function palsVar(n){ return norm(sinMarca(n)).replace(/\([^)]*\)/g, ' ').split(/[^a-z0-9/]+/).filter(w => w.length > 2 && !/\d/.test(w) && !w.includes('/') && !PAL_GEN.has(w)); }
+  function marcaClave(n){ return norm(marcaTxt(n)).replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function parecidoVar(a, b){
+    if (norm(a.categoria) !== norm(b.categoria)) return false;
+    const ma = marcaClave(a.nombre), mb = marcaClave(b.nombre);
+    if (ma && mb && ma !== mb) return false;
+    const pa = palsVar(a.nombre), pb = palsVar(b.nombre);
+    if (!pa.length || !pb.length || pa[0] !== pb[0]) return false;
+    const sb = new Set(pb), c = pa.filter(w => sb.has(w)).length, r = c / Math.min(pa.length, pb.length);
+    return ma && mb ? r >= 0.5 : r > 0.5;
+  }
+  function gruposVariantes(){
+    const ps = S.products, de = ps.map((_, i) => i), g = ps.map((p, i) => ({ ids: [i], marcas: new Set(marcaClave(p.nombre) ? [marcaClave(p.nombre)] : []) }));
+    const raiz = i => { while (de[i] !== i) i = de[i]; return i; };
+    for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++){
+      if (!parecidoVar(ps[i], ps[j])) continue;
+      const a = raiz(i), b = raiz(j); if (a === b) continue;
+      const ms = new Set([...g[a].marcas, ...g[b].marcas]); if (ms.size > 1) continue;   // nunca dos marcas en un grupo
+      de[b] = a; g[a].ids.push(...g[b].ids); g[a].marcas = ms;
+    }
+    const no = (DATA.no_variantes || []).map(x => new Set(x));
+    return g.filter((x, i) => de[i] === i && x.ids.length > 1).map(x => x.ids.map(i => ps[i]))
+      .filter(gr => !no.some(n => gr.every(p => n.has(p.id))))
+      .map(gr => gr.sort((a, b) => (!!(b.ficha || b.usos || b.notas) - !!(a.ficha || a.usos || a.notas)) || (a.nombre < b.nombre ? -1 : 1)));
+  }
+  const VAR = { saltados: new Set(), marcados: null, clave: '' };
+  function grupoActual(){
+    const gs = gruposVariantes().filter(gr => !VAR.saltados.has(gr.map(p => p.id).join(',')));
+    return { gr: gs[0] || null, total: gs.length };
+  }
+  function renderVariantesGrupo(){
+    const box = $('#variantes'), { gr, total } = grupoActual();
+    box.hidden = !gr || !S.owner;
+    if (box.hidden){ box.innerHTML = ''; return; }
+    const clave = gr.map(p => p.id).join(',');
+    if (VAR.clave !== clave){ VAR.clave = clave; VAR.marcados = new Set(gr.map(p => p.id)); }
+    const elegidos = gr.filter(p => VAR.marcados.has(p.id));
+    const prev = elegidos.length > 1 ? unirVariantes(elegidos) : null;
+    box.innerHTML = `<div class="cola-head"><h3>Posibles variantes <span class="pill">${total}</span></h3></div>
+      <p class="hint" style="margin:0">¿Son el mismo producto en distintas versiones? Desmarca los que no van. Lo de Yobel se sigue actualizando en cada uno.</p>
+      <div>${gr.map(p => `<label class="var-p"><input type="checkbox" data-var-p="${esc(p.id)}"${VAR.marcados.has(p.id) ? ' checked' : ''}><span>${esc(p.nombre)}<small>${p.presentaciones.map(v => esc((v.texto ? v.texto + ' ' : '') + money(v.precio))).join(' · ')}</small></span></label>`).join('')}</div>
+      ${prev ? `<p class="var-prev">Queda: <b>${esc(prev.nombre)}</b><br>${prev.presentaciones.map(v => '• ' + esc(v.texto || '(sin texto)')).join('<br>')}</p>` : '<p class="hint" style="margin:0">Marca 2 o más para juntarlos.</p>'}
+      <div class="cola-acc"><button type="button" class="btn primary small" data-var="juntar"${prev ? '' : ' disabled'}>Juntar ${elegidos.length > 1 ? elegidos.length : ''}</button>
+      <button type="button" class="btn ghost small" data-var="no">No son variantes</button>
+      <button type="button" class="btn ghost small" data-var="luego">Después</button></div>`;
+  }
+  function accionVariantes(acc){
+    const { gr } = grupoActual(); if (!gr || S.busy) return;
+    const clave = gr.map(p => p.id).join(',');
+    if (acc === 'luego'){ VAR.saltados.add(clave); renderVariantesGrupo(); return; }
+    if (acc === 'no'){
+      const no = (DATA.no_variantes || []).concat([gr.map(p => p.id)]).slice(-500);
+      publishData(nextData({ no_variantes: no }), 'Listo: no se vuelven a sugerir juntos');
+      return;
+    }
+    const elegidos = gr.filter(p => VAR.marcados.has(p.id)); if (elegidos.length < 2) return;
+    const junto = unirVariantes(elegidos), quitar = new Set(elegidos.slice(1).map(p => p.id));
+    quitar.forEach(id => S.sel.delete(id));
+    // los desmarcados vuelven a salir con el producto juntado: ahí se puede decir «No son variantes» (o juntar otro grupo)
+    publishData(nextData({ productos: S.products.filter(x => !quitar.has(x.id)).map(x => x.id === junto.id ? junto : x) }), `Listo: quedó «${junto.nombre}» con ${junto.presentaciones.length} opciones`);
   }
   function renderVrows(){
     const rows = S.edit.draft.presentaciones;
@@ -1791,6 +1876,12 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     const list = S.products.filter(x => x.id !== nuevo.id).map(x => x.id === viejo.id ? junto : x);
     publishData(nextData({ productos: list }), `Listo: «${nuevo.nombre}» quedó junto con lo que tenía «${viejo.nombre}»`);
   });
+  $('#variantes').addEventListener('change', e => {
+    const c = e.target.closest('[data-var-p]'); if (!c || !VAR.marcados) return;
+    if (c.checked) VAR.marcados.add(c.dataset.varP); else VAR.marcados.delete(c.dataset.varP);
+    renderVariantesGrupo();
+  });
+  $('#variantes').addEventListener('click', e => { const b = e.target.closest('button[data-var]'); if (b) accionVariantes(b.dataset.var); });
   $('#var-sel').addEventListener('change', e => {
     const base = S.edit && S.products.find(x => x.id === S.edit.id), otro = S.products.find(x => x.id === e.target.value);
     $('#var-ok').disabled = !(base && otro);
