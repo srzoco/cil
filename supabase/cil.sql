@@ -4606,3 +4606,11 @@ do $$ declare n int; begin
     raise notice 'catalogo-adolfo: % personas coinciden; no se cambió nada', n;
   end if;
 end $$;
+
+-- El robot pone el descuento del día en Yobel sin esperar aprobación (pedido de Sara, 1/12/2026).
+-- Siguen los frenos: no cambia más de descuento_max_cambio puntos ni después de descuento_hora_limite. Para volver a aprobar: valor 'si'.
+do $$ begin
+  if exists (select 1 from public.cil_migraciones where nombre = 'descuento-sin-aprobar-2026-12-01') then return; end if;
+  update public.bot_config set valor = 'no' where clave = 'descuento_aprobar';
+  insert into public.cil_migraciones (nombre) values ('descuento-sin-aprobar-2026-12-01');
+end $$;

@@ -7,6 +7,7 @@ insert into auth.users (id, email) values ('a3000000-0000-0000-0000-000000000001
 update personas set rol = 'empleado', activo = true, accesos = '{tareas,mensajes,aprobar}' where id = 'a3000000-0000-0000-0000-000000000001';
 update personas set rol = 'empleado', activo = true, accesos = '{tareas,mensajes}' where id = 'e3000000-0000-0000-0000-000000000001';
 update bot_config set valor = '23:59' where clave = 'descuento_hora_limite';
+update bot_config set valor = 'si' where clave = 'descuento_aprobar';
 insert into armador_datos (id) values (1) on conflict (id) do nothing;
 update armador_datos set datos = '{"productos":[
    {"id":"jamon","nombre":"Jamón serrano","ficha":"De bellota","presentaciones":[{"texto":"","precio":30,"ref":"Jamón|||||","stock":2,"sin_actualizar":"2026-11-19"},{"texto":"a mano","precio":5}]},

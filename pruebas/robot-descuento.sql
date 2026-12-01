@@ -8,6 +8,7 @@ update personas set accesos = '{tareas,mensajes}' where id = 'e2000000-0000-0000
 update bot_config set valor = 'gerencia-desc@x.com' where clave = 'avisos_correo';
 update bot_config set valor = '23:59' where clave = 'descuento_hora_limite';
 update bot_config set valor = 'si' where clave = 'descuento_yobel';
+update bot_config set valor = 'si' where clave = 'descuento_aprobar';
 insert into armador_datos (id) values (1) on conflict (id) do nothing;
 update armador_datos set descuento_manual = null, descuento_fecha = null where id = 1;
 delete from robot_descuentos;
