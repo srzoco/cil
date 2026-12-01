@@ -3916,7 +3916,11 @@ begin
       stock_n := nullif(v->>'stock', '')::numeric;
       continue when stock_n is not null and stock_n <= 0 and not r.bajo_pedido;
       continue when v ? 'sin_actualizar' and not r.bajo_pedido;   -- no vino de Yobel: no se da precio
-      precio_v := round((v->>'precio')::numeric * (1 - descu / 100), 2);
+      -- Yobel da el precio del kilo aunque se venda por gramo (vainilla, 1/12/2026): igual que precioWeb del Armador
+      precio_v := (v->>'precio')::numeric;
+      precio_v := case when coalesce(v->>'medida', '') = 'g' and precio_v >= 20 then precio_v / 1000
+                       when coalesce(v->>'medida', '') = '100g' and precio_v >= 200 then precio_v / 10 else precio_v end;
+      precio_v := round(precio_v * (1 - descu / 100), 2);
       lins := lins || jsonb_build_array(jsonb_build_object('p', precio_v, 't', coalesce(nullif(r.p->>'emoji', ''), '🔹') || ' $'
                 || trim_scale(precio_v)::text
                 -- medida del precio (Armador): v.medida manda; los datos viejos solo tienen v.kilo

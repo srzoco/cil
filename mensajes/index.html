@@ -612,7 +612,15 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
   const discUsd = () => validPct(S.ajustes.descuentoDivisas) ? S.ajustes.descuentoDivisas : DEF.descuentoDivisas;
   const disc = () => S.moneda === 'usd' ? discUsd() : discBcv();
   const confirmed = () => S.moneda === 'usd' ? true : confirmedBcv();
-  const priceToday = (v, d) => d == null ? v.precio : v.precio * (1 - d / 100);
+  // Yobel da el precio por kilo aunque se venda por gramo (vainilla: $4000 = $4 el gramo, 1/12/2026).
+  // Por gramo, un precio de $20 o más solo puede ser el del kilo: se divide entre 1000 (por 100 g: $200 o más, entre 10).
+  function precioWeb(v){
+    const n = Number(v && v.precio), md = medidaDe(v);
+    if (md === 'g' && n >= 20) return n / 1000;
+    if (md === '100g' && n >= 200) return n / 10;
+    return n;
+  }
+  const priceToday = (v, d) => d == null ? precioWeb(v) : precioWeb(v) * (1 - d / 100);
   const conStock = v => v.stock != null && v.stock !== '' && isFinite(Number(v.stock));
   const agotado = (p, v) => !p.bajo_pedido && conStock(v) && Number(v.stock) <= 0;
   function stockTag(p, v, numero){
@@ -634,7 +642,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
      (la marca es lo que va después del último « - » del nombre: «Queso … - Adarga de Oro»), sin intercalar.
      Marcas ordenadas por su precio más alto; dentro de cada una, productos y presentaciones de mayor a menor precio. */
   function marcaDe(p){ const n = String(p.nombre || ''), i = n.lastIndexOf(' - '); return i > 0 ? norm(n.slice(i + 3).trim()) : 'id:' + p.id; }
-  const precioDe = v => { const n = Number(v && v.precio); return isFinite(n) ? n : 0; };
+  const precioDe = v => { const n = precioWeb(v); return isFinite(n) ? n : 0; };
   function ordenarMensaje(entries){
     entries.forEach(e => { e.idxs.sort((a, b) => precioDe(e.p.presentaciones[b]) - precioDe(e.p.presentaciones[a]) || a - b); e.max = precioDe(e.p.presentaciones[e.idxs[0]]); });
     const tope = {};
@@ -964,7 +972,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
             </div>
             <fieldset>
               <legend>Presentaciones</legend>
-              <p class="hint" style="margin:0">Precio de la web, sin descuento. Elige la medida (por kilo, por gramo…) para que salga «$x el kilo» o «$x el gramo».</p>
+              <p class="hint" style="margin:0">Precio de la web, sin descuento. Elige la medida (por kilo, por gramo…) para que salga «$x el kilo» o «$x el gramo». Si Yobel da el precio del kilo y eliges «por gramo», se divide entre 1000 solo.</p>
               <div id="vrows" style="display:grid;gap:12px"></div>
               <div><button type="button" class="btn ghost small" id="add-v">Agregar presentación</button></div>
             </fieldset>
@@ -1190,7 +1198,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
       for (const p of items){
         const c = p.categoria || 'Sin categoría';
         if (c !== last){ html += `<h3 class="cgroup">${esc(c)}</h3>`; last = c; }
-        const vars = p.presentaciones.map(v => `<li><span class="web">${money(v.precio)}${medidaTxt(v, true)} web</span>${d != null ? ` → <span class="hoy">${money(priceToday(v, d))}${medidaTxt(v)}</span>` : ''} ${esc(v.texto)}${stockTag(p, v, true)}</li>`).join('');
+        const vars = p.presentaciones.map(v => `<li><span class="web">${money(precioWeb(v))}${medidaTxt(v, true)} web</span>${d != null ? ` → <span class="hoy">${money(priceToday(v, d))}${medidaTxt(v)}</span>` : ''} ${esc(v.texto)}${stockTag(p, v, true)}</li>`).join('');
         html += `<article class="crow"><div class="crow-main"><p class="cname">${esc(p.emoji)} ${esc(p.nombre)}</p><p class="cmeta">${p.actualizado ? 'Precio actualizado ' + esc(shortDate(p.actualizado)) : 'Sin fecha de actualización'}${p.descripcion ? ' · Con descripción' : ''}${p.ficha ? ' · Con ficha' : ''}${p.usos ? ' · Con usos' : ''}${p.notas ? ' · Con notas' : ''}</p><ul class="cvars">${vars}</ul></div><button type="button" class="btn ghost small owner-only" data-edit="${esc(p.id)}">Editar</button></article>`;
       }
       list.innerHTML = items.length ? html : `<p class="empty">Ningún producto coincide con «${esc(S.cq)}».</p>`;
@@ -1531,24 +1539,52 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
       .filter(gr => !no.some(n => gr.every(p => n.has(p.id))))
       .map(gr => gr.sort((a, b) => (!!(b.ficha || b.usos || b.notas) - !!(a.ficha || a.usos || a.notas)) || (a.nombre < b.nombre ? -1 : 1)));
   }
-  const VAR = { saltados: new Set(), marcados: null, clave: '' };
+  const VAR = { saltados: new Set(), marcados: null, clave: '', dup: false, queda: '' };
+  const viejoYobel = p => p.presentaciones.some(v => v.ref) && p.presentaciones.filter(v => v.ref).every(v => v.sin_actualizar);
   function grupoActual(){
     const gs = gruposVariantes().filter(gr => !VAR.saltados.has(gr.map(p => p.id).join(',')));
     return { gr: gs[0] || null, total: gs.length };
+  }
+  // Duplicado: se queda uno (el que sigue en Yobel); de los otros solo se rescata la ficha, los usos y las notas
+  function quitarDuplicados(queda, otros){
+    const vacio = v => v == null || String(v).trim() === '';
+    const todos = [queda].concat(otros), sumar = k => todos.map(p => p[k]).filter((x, i, a) => !vacio(x) && a.indexOf(x) === i).join('\n\n');
+    return Object.assign({}, queda, {
+      emoji: vacio(queda.emoji) || queda.emoji === '🔹' ? (otros.map(o => o.emoji).find(e => e && e !== '🔹') || queda.emoji) : queda.emoji,
+      ficha: sumar('ficha'), usos: sumar('usos'), notas: sumar('notas'),
+      bajo_pedido: todos.some(p => p.bajo_pedido)
+    });
   }
   function renderVariantesGrupo(){
     const box = $('#variantes'), { gr, total } = grupoActual();
     box.hidden = !gr || !S.owner;
     if (box.hidden){ box.innerHTML = ''; return; }
     const clave = gr.map(p => p.id).join(',');
-    if (VAR.clave !== clave){ VAR.clave = clave; VAR.marcados = new Set(gr.map(p => p.id)); }
+    if (VAR.clave !== clave){ VAR.clave = clave; VAR.marcados = new Set(gr.map(p => p.id)); VAR.dup = false; VAR.queda = ''; }
     const elegidos = gr.filter(p => VAR.marcados.has(p.id));
+    const tag = p => viejoYobel(p) ? ' <span class="tag off">Ya no está en Yobel</span>' : '';
+    const fila = (p, input) => `<label class="var-p">${input}<span>${esc(p.nombre)}${tag(p)}<small>${p.presentaciones.map(v => esc((v.texto ? v.texto + ' ' : '') + money(precioWeb(v)) + medidaTxt(v, true))).join(' · ')}</small></span></label>`;
+    const head = `<div class="cola-head"><h3>Posibles variantes <span class="pill">${total}</span></h3></div>`;
+    if (VAR.dup && elegidos.length > 1){
+      if (!elegidos.some(p => p.id === VAR.queda)){
+        const vivos = elegidos.filter(p => !viejoYobel(p));
+        VAR.queda = (vivos.length ? vivos : elegidos).slice().sort((a, b) => b.presentaciones.length - a.presentaciones.length)[0].id;
+      }
+      const otros = elegidos.filter(p => p.id !== VAR.queda);
+      box.innerHTML = head + `<p class="hint" style="margin:0"><b>Duplicado:</b> elige con cuál te quedas. Los otros se borran del armador (su ficha, usos y notas pasan al que queda).</p>
+        <div>${elegidos.map(p => fila(p, `<input type="radio" name="var-queda" data-var-queda="${esc(p.id)}"${p.id === VAR.queda ? ' checked' : ''}>`)).join('')}</div>
+        <p class="var-prev">Queda: <b>${esc(gr.find(p => p.id === VAR.queda).nombre)}</b><br>Se borra${otros.length > 1 ? 'n' : ''}: ${otros.map(p => esc(p.nombre) + (viejoYobel(p) ? '' : ' (sigue en Yobel: no vuelve a «Nuevos por aprobar»)')).join('; ')}</p>
+        <div class="cola-acc"><button type="button" class="btn primary small" data-var="dup-ok">Borrar duplicado${otros.length > 1 ? 's' : ''}</button>
+        <button type="button" class="btn ghost small" data-var="dup-no">Cancelar</button></div>`;
+      return;
+    }
+    VAR.dup = false;
     const prev = elegidos.length > 1 ? unirVariantes(elegidos) : null;
-    box.innerHTML = `<div class="cola-head"><h3>Posibles variantes <span class="pill">${total}</span></h3></div>
-      <p class="hint" style="margin:0">¿Son el mismo producto en distintas versiones? Desmarca los que no van. Lo de Yobel se sigue actualizando en cada uno.</p>
-      <div>${gr.map(p => `<label class="var-p"><input type="checkbox" data-var-p="${esc(p.id)}"${VAR.marcados.has(p.id) ? ' checked' : ''}><span>${esc(p.nombre)}<small>${p.presentaciones.map(v => esc((v.texto ? v.texto + ' ' : '') + money(v.precio))).join(' · ')}</small></span></label>`).join('')}</div>
+    box.innerHTML = head + `<p class="hint" style="margin:0">¿Son el mismo producto en distintas versiones? Desmarca los que no van. Lo de Yobel se sigue actualizando en cada uno.</p>
+      <div>${gr.map(p => fila(p, `<input type="checkbox" data-var-p="${esc(p.id)}"${VAR.marcados.has(p.id) ? ' checked' : ''}>`)).join('')}</div>
       ${prev ? `<p class="var-prev">Queda: <b>${esc(prev.nombre)}</b><br>${prev.presentaciones.map(v => '• ' + esc(v.texto || '(sin texto)')).join('<br>')}</p>` : '<p class="hint" style="margin:0">Marca 2 o más para juntarlos.</p>'}
       <div class="cola-acc"><button type="button" class="btn primary small" data-var="juntar"${prev ? '' : ' disabled'}>Juntar ${elegidos.length > 1 ? elegidos.length : ''}</button>
+      <button type="button" class="btn ghost small" data-var="dup"${prev ? '' : ' disabled'}>Es duplicado</button>
       <button type="button" class="btn ghost small" data-var="no">No son variantes</button>
       <button type="button" class="btn ghost small" data-var="luego">Después</button></div>`;
   }
@@ -1556,6 +1592,20 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     const { gr } = grupoActual(); if (!gr || S.busy) return;
     const clave = gr.map(p => p.id).join(',');
     if (acc === 'luego'){ VAR.saltados.add(clave); renderVariantesGrupo(); return; }
+    if (acc === 'dup' || acc === 'dup-no'){ VAR.dup = acc === 'dup'; renderVariantesGrupo(); return; }
+    if (acc === 'dup-ok'){
+      const elegidos = gr.filter(p => VAR.marcados.has(p.id)), queda = elegidos.find(p => p.id === VAR.queda);
+      if (!queda || elegidos.length < 2) return;
+      const otros = elegidos.filter(p => p !== queda), borrar = new Set(otros.map(p => p.id));
+      borrar.forEach(id => S.sel.delete(id));
+      // los que siguen en Yobel no vuelven a la fila de «Nuevos por aprobar»
+      const refs = otros.filter(p => !viejoYobel(p)).flatMap(p => p.presentaciones.filter(v => v.ref).map(v => v.ref));
+      const patch = { productos: S.products.filter(x => !borrar.has(x.id)).map(x => x.id === queda.id ? quitarDuplicados(queda, otros) : x) };
+      if (refs.length) patch.descartados = (DATA.descartados || []).concat(refs).slice(-1000);
+      VAR.dup = false;
+      publishData(nextData(patch), `Listo: quedó solo «${queda.nombre}»`);
+      return;
+    }
     if (acc === 'no'){
       const no = (DATA.no_variantes || []).concat([gr.map(p => p.id)]).slice(-500);
       publishData(nextData({ no_variantes: no }), 'Listo: no se vuelven a sugerir juntos');
@@ -1877,6 +1927,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     publishData(nextData({ productos: list }), `Listo: «${nuevo.nombre}» quedó junto con lo que tenía «${viejo.nombre}»`);
   });
   $('#variantes').addEventListener('change', e => {
+    const r = e.target.closest('[data-var-queda]'); if (r){ VAR.queda = r.dataset.varQueda; renderVariantesGrupo(); return; }
     const c = e.target.closest('[data-var-p]'); if (!c || !VAR.marcados) return;
     if (c.checked) VAR.marcados.add(c.dataset.varP); else VAR.marcados.delete(c.dataset.varP);
     renderVariantesGrupo();
