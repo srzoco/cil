@@ -114,6 +114,9 @@ textarea.field{resize:vertical}
 .cat-sel{margin-block:10px 12px;font-weight:600}
 .unir{display:grid;gap:8px;background:var(--surface-2);border:1.5px dashed var(--accent);border-radius:12px;padding:12px 14px;margin-block:4px 14px}
 .unir-t{margin:0;font-size:14px}
+.unir.var{border-style:solid;border-color:var(--line)}
+.unir.var summary{cursor:pointer;font-size:14px}
+.unir.var[open]{display:grid}
 .cola{display:grid;gap:10px;border:1.5px solid var(--accent);border-radius:14px;padding:12px 14px;margin-block:4px 14px;background:var(--surface)}
 .cola-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .cola-head h3{margin:0;font-size:16px}
@@ -121,7 +124,9 @@ textarea.field{resize:vertical}
 .cola-acc{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .cola-buscar{margin-top:8px}
 .cola-res{display:flex;flex-direction:column;gap:4px;margin-top:6px}
-.cola-op{text-align:left;font:inherit;font-size:14px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:inherit;cursor:pointer}
+.cola-op{display:grid;gap:6px;font-size:14px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.cola-op-n{overflow-wrap:anywhere}
+.cola-op-b{display:flex;flex-wrap:wrap;gap:6px}
 .cola-motivo{margin:0;font-size:13.5px}
 .cola-nota{color:var(--muted)}
 .costo-total{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;background:var(--surface);border:1.5px solid var(--accent);border-radius:16px;padding:14px 16px;box-shadow:0 2px 10px var(--shadow)}
@@ -928,6 +933,13 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
           <p id="unir-prev" class="hint"></p>
           <button type="button" class="btn primary small" id="unir-ok" disabled>Es el mismo: juntar</button>
         </div>
+        <details id="var-box" class="unir var" hidden>
+          <summary><b>¿Hay otro producto que es variante de este?</b></summary>
+          <p class="hint" style="margin:0">Ej.: Bacalao Morhua y Bacalao Molva. Quedan en un solo producto y el otro deja de salir aparte. Lo de Yobel se sigue actualizando en las dos.</p>
+          <select id="var-sel" class="field" aria-label="Producto que es variante de este"></select>
+          <p id="var-prev" class="hint" style="margin:0"></p>
+          <button type="button" class="btn primary small" id="var-ok" disabled>Juntar como variante</button>
+        </details>
         <div class="ed-grid">
           <div class="ed-form">
             <label class="flabel" for="f-nombre">Título en el mensaje</label>
@@ -1222,7 +1234,9 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
       if (!lista.length) return '<p class="hint" style="margin:0">Ningún producto del armador tiene esas palabras.</p>';
     }
     return (qs.length ? '' : '<p class="hint" style="margin:0">Se parecen:</p>') +
-      lista.map(p => `<button type="button" class="cola-op" data-cola="mismo-elegir" data-id="${esc(p.id)}">${pausado(p) ? '⏸ ' : ''}${esc(p.nombre)}</button>`).join('');
+      lista.map(p => `<div class="cola-op"><span class="cola-op-n">${pausado(p) ? '⏸ ' : ''}${esc(p.nombre)}</span><span class="cola-op-b">` +
+        `<button type="button" class="btn primary small" data-cola="var-elegir" data-id="${esc(p.id)}">+ Variante</button>` +
+        `<button type="button" class="btn ghost small" data-cola="mismo-elegir" data-id="${esc(p.id)}">Mismo, otro nombre</button></span></div>`).join('');
   }
   // Por qué no entró: ¿parece un producto del armador con otro nombre (el viejo quedó sin actualizar)? ¿o es nuevo de verdad?
   function motivoCola(g){
@@ -1261,6 +1275,11 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     if (HOST === 'github' && S.aprueba && !S.owner && tipo !== 'todos'){
       if (tipo === 'agregar') return colaRpc('agregar', refs, IMP.productoNuevo(g.filas, idsActuales(), ahora), `«${g.producto}» agregado al armador`);
       if (tipo === 'no') return colaRpc('no', refs, null, `«${g.producto}» no se agrega (no vuelve a aparecer aquí)`);
+      if (tipo === 'variante'){
+        const base = S.products.find(x => x.id === conId); if (!base) return;
+        const junto = unirVariante(base, IMP.productoNuevo(g.filas, {}, ahora));
+        return colaRpc('variante', refs, junto, `Listo: «${g.producto}» quedó como variante de «${junto.nombre}»`);
+      }
       if (tipo === 'mismo'){
         const viejo = S.products.find(x => x.id === conId); if (!viejo) return;
         return colaRpc('mismo', refs, unirProductos(viejo, IMP.productoNuevo(g.filas, {}, ahora)), `Listo: «${g.producto}» quedó junto con lo que tenía «${viejo.nombre}»`);
@@ -1276,6 +1295,10 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     } else if (tipo === 'no'){
       const desc = (DATA.descartados || []).concat(refs).slice(-1000);
       publishData(nextData({ nuevos: sinDeLaCola(refs), descartados: desc }), `«${g.producto}» no se agrega (no vuelve a aparecer aquí)`);
+    } else if (tipo === 'variante'){
+      const base = S.products.find(x => x.id === conId); if (!base) return;
+      const junto = unirVariante(base, IMP.productoNuevo(g.filas, {}, ahora));
+      publishData(nextData({ productos: S.products.map(x => x.id === base.id ? junto : x), nuevos: sinDeLaCola(refs) }), `Listo: «${g.producto}» quedó como variante de «${junto.nombre}»`);
     } else if (tipo === 'mismo'){
       const viejo = S.products.find(x => x.id === conId); if (!viejo) return;
       const junto = unirProductos(viejo, IMP.productoNuevo(g.filas, {}, ahora));
@@ -1336,6 +1359,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     $('#ed-del').hidden = !p;
     $('#del-confirm').hidden = true;
     renderUnir(p);
+    renderVariante(p);
     $('#ed-err').hidden = true;
     $('#cats').innerHTML = categories().filter(c => c !== 'Sin categoría').map(c => `<option value="${esc(c)}"></option>`).join('');
     renderVrows(); renderEdPreview(); renderCatalog();
@@ -1364,6 +1388,19 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
       cand.map(({ x, n }) => `<option value="${esc(x.id)}">${n ? '★ ' : ''}${esc(x.nombre)}${x.ficha || x.usos || x.notas ? ' (ya tiene ficha)' : ''}</option>`).join('') + (cola.length ? '</optgroup>' : '');
     $('#unir-prev').textContent = cand.length || cola.length ? '★ = se parece al nombre de este producto.' : 'No hay productos nuevos de Yobel para juntar.';
     $('#unir-ok').disabled = true;
+  }
+  function renderVariante(p){
+    const box = $('#var-box');
+    box.hidden = !p; box.open = false;
+    if (!p) return;
+    const pv = new Set(palabras(p.nombre));
+    const cand = S.products.filter(x => x.id !== p.id)
+      .map(x => ({ x, n: palabras(x.nombre).filter(w => pv.has(w)).length }))
+      .sort((a, b) => b.n - a.n || (a.x.nombre < b.x.nombre ? -1 : 1));
+    $('#var-sel').innerHTML = '<option value="">Elige el otro producto…</option>' +
+      cand.map(({ x, n }) => `<option value="${esc(x.id)}">${n ? '★ ' : ''}${esc(x.nombre)}</option>`).join('');
+    $('#var-prev').textContent = '★ = se parece al nombre de este producto.';
+    $('#var-ok').disabled = true;
   }
   function elegidoUnir(v){
     if (String(v).startsWith('cola:')) { const g = colaGrupos()[Number(v.slice(5))]; return g ? IMP.productoNuevo(g.filas, {}) : null; }
@@ -1396,6 +1433,52 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
       notas: vacio(viejo.notas) ? nuevo.notas : viejo.notas,
       bajo_pedido: !!(viejo.bajo_pedido || nuevo.bajo_pedido),
       presentaciones: pres.concat(aMano),
+      actualizado: new Date().toISOString()
+    });
+  }
+  /* ---------- Variantes: en Yobel son productos separados (Bacalao Gadus Morhua / Bacalao Molva), aquí uno solo ----------
+     Se conserva todo lo del producto (sus presentaciones, ficha, usos…) y se le agregan las del otro.
+     Nombre = las palabras que tienen en común («Bacalao»); cada presentación lleva delante lo que la distingue («Molva»). */
+  function tokens(t){ return String(t || '').trim().split(/\s+/).filter(Boolean); }
+  function claveTok(w){ return norm(w).replace(/[^a-z0-9]+/g, ''); }
+  function limpiarNombre(ws){
+    const out = [];
+    ws.forEach(w => { if (w === '-' && (!out.length || out[out.length - 1] === '-')) return; out.push(w); });
+    while (out.length && out[out.length - 1] === '-') out.pop();
+    return out.join(' ');
+  }
+  function nombreComun(a, b){
+    const kb = new Set(tokens(b).map(claveTok)), tb = tokens(b).includes('-');
+    const com = limpiarNombre(tokens(a).filter(w => w === '-' ? tb : kb.has(claveTok(w))));
+    return palabras(com).length ? com : '';   // solo «de» o «el» en común no sirve
+  }
+  function distintivo(nombre, comun){
+    const kc = new Set(tokens(comun).map(claveTok));
+    return tokens(nombre).filter(w => w !== '-' && claveTok(w) && !kc.has(claveTok(w))).join(' ');
+  }
+  function conPrefijo(pre, texto){
+    texto = String(texto || '').trim();
+    if (!pre || norm(texto).includes(norm(pre))) return texto;
+    return texto ? pre + ' ' + texto : pre;
+  }
+  function unirVariante(base, otro){
+    const comun = nombreComun(base.nombre, otro.nombre);
+    const nombre = comun || base.nombre;
+    const preBase = comun ? distintivo(base.nombre, nombre) : '';
+    const preOtro = comun ? distintivo(otro.nombre, nombre) : otro.nombre;
+    const pres = base.presentaciones.map(v => v.ref ? Object.assign({}, v, { texto: conPrefijo(preBase, v.texto) }) : v)
+      .concat(otro.presentaciones.map(v => Object.assign({}, v, { texto: conPrefijo(preOtro, v.texto) })));
+    const vacio = v => v == null || String(v).trim() === '';
+    return Object.assign({}, base, {
+      nombre,
+      pregunta: vacio(base.pregunta) ? '¿Cuál le interesa?' : base.pregunta,
+      descripcion: [base.descripcion, otro.descripcion && otro.descripcion !== base.descripcion ? (preOtro ? preOtro + ': ' : '') + otro.descripcion : '']
+        .filter(x => !vacio(x)).join('\n\n').slice(0, 3000),
+      ficha: [base.ficha, otro.ficha].filter(x => !vacio(x)).join('\n\n'),
+      usos: [base.usos, otro.usos].filter(x => !vacio(x)).join('\n\n'),
+      notas: [base.notas, otro.notas].filter(x => !vacio(x)).join('\n\n'),
+      bajo_pedido: !!(base.bajo_pedido || otro.bajo_pedido),
+      presentaciones: pres,
       actualizado: new Date().toISOString()
     });
   }
@@ -1675,6 +1758,13 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     const b = e.target.closest('button[data-cola]'); if (!b) return;
     const it = b.closest('.cola-item'), g = it ? colaGrupos()[Number(it.dataset.i)] : null;
     if (b.dataset.cola === 'mismo-sug') colaAccion('mismo', g, b.dataset.id);
+    else if (b.dataset.cola === 'var-elegir'){
+      const base = S.products.find(x => x.id === b.dataset.id);
+      if (g && base){
+        const n = unirVariante(base, IMP.productoNuevo(g.filas, {}));
+        if (confirm(`¿«${g.producto}» es una variante de «${base.nombre}»? Queda un solo producto, «${n.nombre}», con:\n• ${n.presentaciones.map(v => v.texto || '(sin texto)').join('\n• ')}\n\nDespués puedes cambiar el nombre y los textos en el editor.`)) colaAccion('variante', g, base.id);
+      }
+    }
     else if (b.dataset.cola === 'mismo-elegir'){
       const viejo = S.products.find(x => x.id === b.dataset.id);
       if (g && viejo && confirm(`¿«${g.producto}» es el mismo producto que «${viejo.nombre}»? Queda uno solo, con la ficha y los usos de «${viejo.nombre}».`)) colaAccion('mismo', g, viejo.id);
@@ -1700,6 +1790,22 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     if (S.sel.has(nuevo.id)) { S.sel.set(viejo.id, S.sel.get(nuevo.id)); S.sel.delete(nuevo.id); }
     const list = S.products.filter(x => x.id !== nuevo.id).map(x => x.id === viejo.id ? junto : x);
     publishData(nextData({ productos: list }), `Listo: «${nuevo.nombre}» quedó junto con lo que tenía «${viejo.nombre}»`);
+  });
+  $('#var-sel').addEventListener('change', e => {
+    const base = S.edit && S.products.find(x => x.id === S.edit.id), otro = S.products.find(x => x.id === e.target.value);
+    $('#var-ok').disabled = !(base && otro);
+    if (!(base && otro)) { $('#var-prev').textContent = ''; return; }
+    const n = unirVariante(base, otro);
+    $('#var-prev').textContent = `Queda «${n.nombre}» con: ${n.presentaciones.map(v => v.texto || '(sin texto)').join(' · ')}. Después puedes cambiar el nombre y los textos aquí mismo.`;
+  });
+  $('#var-ok').addEventListener('click', () => {
+    const base = S.edit && S.products.find(x => x.id === S.edit.id), otro = S.products.find(x => x.id === $('#var-sel').value);
+    if (!base || !otro || S.busy) return;
+    const junto = unirVariante(base, otro);
+    if (S.sel.has(otro.id)) S.sel.delete(otro.id);
+    const list = S.products.filter(x => x.id !== otro.id).map(x => x.id === base.id ? junto : x);
+    publishData(nextData({ productos: list }), `Listo: «${otro.nombre}» quedó como variante de «${junto.nombre}»`)
+      .then(ok => { if (ok && S.products.some(x => x.id === base.id)) openEditor(base.id); });
   });
   $('#del-yes').addEventListener('click', () => {
     if (!S.edit || !S.edit.id) return;

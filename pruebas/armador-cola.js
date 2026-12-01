@@ -68,6 +68,30 @@ const BASE = process.env.BASE || 'http://localhost:8765';
   await item.locator('[data-cola="mismo-elegir"]').first().click(); await p.waitForTimeout(900);
   const j = guardado.p_datos.productos.find(x => x.id === 'jamon');
   if (!j || j.nombre !== 'Queso nuevo' || guardado.p_datos.nuevos.length) fallas.push('No juntó desde el buscador: ' + JSON.stringify(j));
+  // 5b) variantes (1/12/2026): «+ Variante» conserva lo que tenía y agrega la presentación nueva; nombre = lo común
+  datos.productos.push({ id: 'bacalao', nombre: 'Bacalao Gadus Morhua', categoria: 'Pescados', emoji: '🐟', ficha: 'Noruega', presentaciones: [{ texto: '1kg', precio: 12, ref: 'Bacalao Gadus Morhua||||1kg|', stock: 3 }] });
+  datos.productos.push({ id: 'bacalao-2', nombre: 'Bacalao Gadus Macrocephalus', categoria: 'Pescados', emoji: '🐟', presentaciones: [{ texto: '', precio: 15, ref: 'Bacalao Gadus Macrocephalus|||||', stock: 2 }] });
+  datos.nuevos = [{ ref: 'Bacalao Molva|||||', producto: 'Bacalao Molva', categoria: 'Pescados', precio: 9, stock: 5 }];
+  await p.reload(); await p.waitForTimeout(1500);
+  await p.click('#tab-catalogo'); await p.waitForTimeout(300);
+  const bit = p.locator('.cola-item', { hasText: 'Bacalao Molva' });
+  await bit.locator('[data-cola-buscar]').fill('morhua'); await p.waitForTimeout(200);
+  await bit.locator('[data-cola="var-elegir"]').first().click(); await p.waitForTimeout(900);
+  let bac = guardado.p_datos.productos.find(x => x.id === 'bacalao');
+  const txts = bac ? bac.presentaciones.map(v => v.texto).join('|') : '';
+  if (!bac || bac.nombre !== 'Bacalao' || bac.ficha !== 'Noruega' || txts !== 'Gadus Morhua 1kg|Molva' || bac.presentaciones[1].ref !== 'Bacalao Molva|||||') fallas.push('Variante desde la fila: ' + JSON.stringify(bac));
+  if (guardado.p_datos.nuevos.length) fallas.push('La variante sigue en la fila');
+  // otra variante más sobre el mismo (antes no se podía: ya no salía en la búsqueda) desde el editor, con uno que ya estaba aparte
+  await p.locator('[data-edit="bacalao"]').click(); await p.waitForTimeout(300);
+  await p.locator('#var-box summary').click();
+  await p.selectOption('#var-sel', 'bacalao-2'); await p.waitForTimeout(100);
+  if (!/Gadus Macrocephalus/.test(await p.locator('#var-prev').innerText())) fallas.push('Vista previa de la variante: ' + await p.locator('#var-prev').innerText());
+  await p.click('#var-ok'); await p.waitForTimeout(900);
+  bac = guardado.p_datos.productos.find(x => x.id === 'bacalao');
+  if (!bac || bac.presentaciones.length !== 3 || guardado.p_datos.productos.some(x => x.id === 'bacalao-2') || !bac.presentaciones.some(v => v.texto === 'Gadus Macrocephalus' && v.ref === 'Bacalao Gadus Macrocephalus|||||')) fallas.push('Variante desde el editor: ' + JSON.stringify(guardado.p_datos.productos.filter(x => x.id.startsWith('bacalao'))));
+  if (await p.locator('#f-nombre').inputValue() !== 'Bacalao') fallas.push('No volvió a abrir el producto juntado');
+  const w0 = await p.evaluate(() => document.documentElement.scrollWidth); if (w0 > 361) fallas.push('Editor se sale de la pantalla: ' + w0);
+  await p.click('#ed-cancel'); await p.waitForTimeout(200);
   // 6) emojis: 🌰 y 🥑 fijos, y el que ya usa un producto (🥭, escrito con el teclado) sale como botón
   await p.locator('[data-edit="jamon"]').click(); await p.waitForTimeout(300);
   const ems = await p.locator('#emojis button').evaluateAll(bs => bs.map(x => x.dataset.em));

@@ -4517,7 +4517,7 @@ language plpgsql security definer set search_path = public as $$
 declare r public.armador_datos; d jsonb; quedan jsonb; prods jsonb; n int; viejo jsonb; ahora timestamptz := clock_timestamp();
 begin
   if not public.tiene_acceso('aprobar') then raise exception 'Solo gerencia o quien aprueba en el Armador.'; end if;
-  if p_accion is null or p_accion not in ('agregar', 'mismo', 'no') then raise exception 'Acción no válida.'; end if;
+  if p_accion is null or p_accion not in ('agregar', 'mismo', 'variante', 'no') then raise exception 'Acción no válida.'; end if;
   if coalesce(cardinality(p_refs), 0) = 0 then raise exception 'Datos no válidos.'; end if;
   select * into r from armador_datos where id = 1 for update;
   d := coalesce(r.datos, '{}'::jsonb);
@@ -4532,16 +4532,32 @@ begin
   else
     if p_producto is null or jsonb_typeof(p_producto) <> 'object' or coalesce(p_producto->>'id', '') = ''
        or coalesce(p_producto->>'nombre', '') = '' or jsonb_typeof(p_producto->'presentaciones') <> 'array' then raise exception 'Datos no válidos.'; end if;
-    if exists (select 1 from jsonb_array_elements(p_producto->'presentaciones') v where coalesce(v->>'ref', '') <> '' and not ((v->>'ref') = any (p_refs))) then
+    select p into viejo from jsonb_array_elements(coalesce(d->'productos', '[]')) p where p->>'id' = p_producto->>'id' limit 1;
+    if p_accion = 'variante' then
+      -- variante (pedido de Sara, 1/12/2026): se conserva todo lo del producto y se le agregan las presentaciones nuevas.
+      -- Códigos permitidos: los que ya tenía + los de la fila; ninguno de los que tenía se pierde; ficha, usos y notas no cambian.
+      if viejo is null then raise exception 'Ese producto ya no está en el armador: recarga la página.'; end if;
+      if exists (select 1 from jsonb_array_elements(p_producto->'presentaciones') v where coalesce(v->>'ref', '') <> ''
+                  and not ((v->>'ref') = any (p_refs))
+                  and not exists (select 1 from jsonb_array_elements(viejo->'presentaciones') o where o->>'ref' = v->>'ref'))
+         or exists (select 1 from jsonb_array_elements(viejo->'presentaciones') o where coalesce(o->>'ref', '') <> ''
+                  and not exists (select 1 from jsonb_array_elements(p_producto->'presentaciones') v where v->>'ref' = o->>'ref'))
+         or exists (select 1 from unnest(p_refs) x
+                  where not exists (select 1 from jsonb_array_elements(p_producto->'presentaciones') v where v->>'ref' = x))
+         or coalesce(p_producto->>'ficha', '') <> coalesce(viejo->>'ficha', '')
+         or coalesce(p_producto->>'usos', '') <> coalesce(viejo->>'usos', '')
+         or coalesce(p_producto->>'notas', '') <> coalesce(viejo->>'notas', '') then
+        raise exception 'Datos no válidos.';
+      end if;
+    elsif exists (select 1 from jsonb_array_elements(p_producto->'presentaciones') v where coalesce(v->>'ref', '') <> '' and not ((v->>'ref') = any (p_refs))) then
       raise exception 'Datos no válidos.';
     end if;
-    select p into viejo from jsonb_array_elements(coalesce(d->'productos', '[]')) p where p->>'id' = p_producto->>'id' limit 1;
     if p_accion = 'agregar' then
       if viejo is not null then raise exception 'Ya hay un producto con ese código: recarga la página.'; end if;
       prods := coalesce(d->'productos', '[]') || jsonb_build_array(p_producto);
     else
       if viejo is null then raise exception 'Ese producto ya no está en el armador: recarga la página.'; end if;
-      -- las presentaciones agregadas a mano (sin código de Yobel) tienen que ser las del producto que ya estaba
+      -- las presentaciones agregadas a mano (sin código de Yobel) tienen que ser las del producto que ya estaba (también en «variante»)
       if exists (select 1 from jsonb_array_elements(p_producto->'presentaciones') v where coalesce(v->>'ref', '') = ''
                   and not (viejo->'presentaciones') @> jsonb_build_array(v)) then raise exception 'Datos no válidos.'; end if;
       select jsonb_agg(case when p->>'id' = p_producto->>'id' then p_producto else p end order by o) into prods

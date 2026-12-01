@@ -65,6 +65,30 @@ do $$ begin
   begin perform armador_cola('agregar', '{Nuevo|||||}', '{"id":"queso","nombre":"Nuevo","presentaciones":[{"ref":"Nuevo|||||","precio":4}]}');
     raise exception 'FALLO: pisó un producto al agregar'; exception when others then if sqlerrm like 'FALLO%' then raise; end if; end;
 end $$;
+-- 3b. variante (1/12/2026): se agregan las presentaciones nuevas y no se pierde ninguna de las que tenía
+reset role;
+update armador_datos set datos = jsonb_set(datos, '{nuevos}', '[{"ref":"Bacalao Molva|||||","producto":"Bacalao Molva","precio":9,"stock":2}]') where id = 1;
+update armador_datos set datos = jsonb_set(datos, '{productos}', (datos->'productos') || '[{"id":"bacalao","nombre":"Bacalao Gadus Morhua","ficha":"Noruega","presentaciones":[{"texto":"","precio":12,"ref":"Bacalao Gadus Morhua|||||"},{"texto":"a mano","precio":3}]}]') where id = 1;
+set role authenticated;
+do $$ begin
+  -- quitar la que tenía: no
+  begin perform armador_cola('variante', '{Bacalao Molva|||||}', '{"id":"bacalao","nombre":"Bacalao","ficha":"Noruega","presentaciones":[{"texto":"Molva","precio":9,"ref":"Bacalao Molva|||||"},{"texto":"a mano","precio":3}]}');
+    raise exception 'FALLO: la variante borró una presentación de Yobel'; exception when others then if sqlerrm like 'FALLO%' then raise; end if; end;
+  -- cambiar la ficha: no
+  begin perform armador_cola('variante', '{Bacalao Molva|||||}', '{"id":"bacalao","nombre":"Bacalao","ficha":"otra","presentaciones":[{"texto":"Gadus Morhua","precio":12,"ref":"Bacalao Gadus Morhua|||||"},{"texto":"Molva","precio":9,"ref":"Bacalao Molva|||||"},{"texto":"a mano","precio":3}]}');
+    raise exception 'FALLO: la variante cambió la ficha'; exception when others then if sqlerrm like 'FALLO%' then raise; end if; end;
+  -- un código de otro producto: no
+  begin perform armador_cola('variante', '{Bacalao Molva|||||}', '{"id":"bacalao","nombre":"Bacalao","ficha":"Noruega","presentaciones":[{"texto":"Gadus Morhua","precio":12,"ref":"Bacalao Gadus Morhua|||||"},{"texto":"Molva","precio":9,"ref":"Bacalao Molva|||||"},{"texto":"x","precio":1,"ref":"Queso|||||"},{"texto":"a mano","precio":3}]}');
+    raise exception 'FALLO: la variante metió un código de otro producto'; exception when others then if sqlerrm like 'FALLO%' then raise; end if; end;
+  perform armador_cola('variante', '{Bacalao Molva|||||}', '{"id":"bacalao","nombre":"Bacalao","ficha":"Noruega","presentaciones":[{"texto":"Gadus Morhua","precio":12,"ref":"Bacalao Gadus Morhua|||||"},{"texto":"Molva","precio":9,"ref":"Bacalao Molva|||||"},{"texto":"a mano","precio":3}]}');
+end $$;
+reset role;
+do $$ declare p jsonb; begin
+  select x into p from armador_datos, jsonb_array_elements(datos->'productos') x where id = 1 and x->>'id' = 'bacalao';
+  if jsonb_array_length(p->'presentaciones') <> 3 or p->>'nombre' <> 'Bacalao' then raise exception 'FALLO: variante %', p; end if;
+  if (select jsonb_array_length(datos->'nuevos') from armador_datos where id = 1) <> 0 then raise exception 'FALLO: la variante sigue en la fila'; end if;
+end $$;
+set role authenticated;
 -- 4. el acceso «catalogo» (se quita en Equipo → Personas): edita el catálogo y el descuento del día; sin él, no
 do $$ begin
   begin perform fijar_descuento(40); raise exception 'FALLO: fijó el descuento sin «catalogo»'; exception when others then if sqlerrm like 'FALLO%' then raise; end if; end;
