@@ -2870,9 +2870,13 @@ update public.armador_datos set editado_en = actualizado_en where editado_en is 
 -- Guarda el catálogo. p_antes = la versión que se tenía al abrir (si alguien de gerencia guardó en medio, avisa).
 -- Lo que pone el robot de Yobel manda: el stock se toma siempre de la base de datos, y los precios también
 -- si el robot subió después de abrir el armador. Así guardar una ficha no devuelve precios o stock viejos.
+-- Excepción (15/12/2026, el robot quedó parado por el código de Yobel): si lo que se guarda es una importación de CSV
+-- nueva (más reciente que la última importación y que el robot), valen el precio y el stock del CSV en lo que sí vino
+-- en el archivo; lo que no vino (sin_actualizar) conserva lo de la base de datos.
 create or replace function public.guardar_armador(p_datos jsonb, p_antes timestamptz default null) returns timestamptz
 language plpgsql security definer set search_path = public as $$
-declare r public.armador_datos; ahora timestamptz := clock_timestamp(); mapa jsonb; robot_nuevo boolean;
+declare r public.armador_datos; ahora timestamptz := clock_timestamp(); mapa jsonb; robot_nuevo boolean; csv_nuevo boolean := false;
+  f_csv text := p_datos->'importacion'->>'fecha';
 begin
   if not public.tiene_acceso('catalogo') then raise exception 'Solo gerencia o quien edita el catálogo del Armador.'; end if;
   if p_datos is null or jsonb_typeof(p_datos -> 'productos') <> 'array' then raise exception 'Datos no válidos.'; end if;
@@ -2882,11 +2886,18 @@ begin
   end if;
   if r.datos is not null and r.datos ? 'robot' then
     robot_nuevo := (r.datos->'robot'->>'fecha') is distinct from (p_datos->'robot'->>'fecha');
+    begin
+      csv_nuevo := coalesce(f_csv::timestamptz <= ahora + interval '10 minutes'
+        and f_csv::timestamptz > coalesce((r.datos->'importacion'->>'fecha')::timestamptz, '-infinity')
+        and f_csv::timestamptz > coalesce((r.datos->'robot'->>'fecha')::timestamptz, '-infinity'), false);
+    exception when others then csv_nuevo := false;   -- fecha ilegible: como siempre, manda la base de datos
+    end;
     select coalesce(jsonb_object_agg(v->>'ref', v), '{}') into mapa
       from jsonb_array_elements(r.datos->'productos') p, jsonb_array_elements(p->'presentaciones') v
      where coalesce(v->>'ref', '') <> '';
     select coalesce(jsonb_agg(case when jsonb_typeof(p->'presentaciones') = 'array' then jsonb_set(p, '{presentaciones}', (
-             select coalesce(jsonb_agg(case when mapa ? (v->>'ref')
+             select coalesce(jsonb_agg(case when csv_nuevo and v ? 'stock' and not (v ? 'sin_actualizar') then v
+                      when mapa ? (v->>'ref')
                       then (v - 'stock') || jsonb_strip_nulls(jsonb_build_object('stock', mapa->(v->>'ref')->'stock'))
                            || case when robot_nuevo then jsonb_strip_nulls(jsonb_build_object('precio', mapa->(v->>'ref')->'precio')) else '{}' end
                       else v end order by o2), '[]')

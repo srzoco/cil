@@ -1188,7 +1188,9 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     $('#editor').hidden = !S.edit;
     $('#cat-list-wrap').hidden = !!S.edit;
     if (S.edit) return;
-    $('#cat-sub').textContent = `${S.products.length} productos. Precios base de barquerofood.com, sin descuento` + ((S.imp && S.imp.fecha ? `, cargados ${shortDate(S.imp.fecha)}` : '') + '.').replace(/\.\.$/, '.') + (DATA.robot && DATA.robot.fecha ? (` Precio y stock de Yobel: ${fmtWhen(DATA.robot.fecha)}` + '.').replace(/\.\.$/, '.') : '');
+    // lo más reciente entre el robot y la última importación de CSV
+    const fYobel = () => [DATA.robot && DATA.robot.fecha, S.imp && S.imp.fecha].filter(Boolean).sort((a, b) => new Date(b) - new Date(a))[0];
+    $('#cat-sub').textContent = `${S.products.length} productos. Precios base de barquerofood.com, sin descuento` + ((S.imp && S.imp.fecha ? `, cargados ${shortDate(S.imp.fecha)}` : '') + '.').replace(/\.\.$/, '.') + (fYobel() ? (` Precio y stock de Yobel: ${fmtWhen(fYobel())}` + '.').replace(/\.\.$/, '.') : '');
     const list = $('#clist');
     if (!S.products.length) list.innerHTML = '<p class="empty">Todavía no hay productos.</p>';
     else {

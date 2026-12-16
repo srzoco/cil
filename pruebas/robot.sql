@@ -159,6 +159,25 @@ do $$ declare d jsonb; v timestamptz; begin
   exception when others then if sqlerrm not like '%al mismo tiempo%' then raise; end if;
   end;
 end $$;
+-- 11b. Importar un CSV nuevo: valen su precio y su stock; lo que no vino conserva lo de la base de datos,
+-- y volver a guardar después (misma fecha de importación) ya no puede cambiar el stock a mano
+do $$ declare d jsonb; v timestamptz; s1 jsonb; begin
+  select datos, coalesce(editado_en, actualizado_en), datos->'productos'->1->'presentaciones'->0->'stock' into d, v, s1 from armador_datos where id = 1;
+  d := jsonb_set(jsonb_set(d, '{productos,0,presentaciones,0,stock}', '8'), '{productos,0,presentaciones,0,precio}', '79');
+  d := jsonb_set(jsonb_set(d, '{productos,1,presentaciones,0,stock}', '999'), '{productos,1,presentaciones,0,sin_actualizar}', to_jsonb(now()));
+  d := d || jsonb_build_object('importacion', jsonb_build_object('fecha', clock_timestamp() + interval '1 second'));
+  v := guardar_armador(d, v);
+  select datos into d from armador_datos where id = 1;
+  if (d->'productos'->0->'presentaciones'->0->>'stock')::numeric <> 8 then raise exception 'FALLO: el CSV no actualizó el stock'; end if;
+  if (d->'productos'->0->'presentaciones'->0->>'precio')::numeric <> 79 then raise exception 'FALLO: el CSV no actualizó el precio'; end if;
+  if d->'productos'->1->'presentaciones'->0->'stock' is distinct from s1 then raise exception 'FALLO: cambió el stock de algo que no vino en el CSV'; end if;
+  v := guardar_armador(jsonb_set(d, '{productos,0,presentaciones,0,stock}', '500'), v);
+  select datos into d from armador_datos where id = 1;
+  if (d->'productos'->0->'presentaciones'->0->>'stock')::numeric <> 8 then raise exception 'FALLO: un guardado normal cambió el stock'; end if;
+  perform guardar_armador(jsonb_set(jsonb_set(d, '{productos,0,presentaciones,0,stock}', '500'), '{importacion,fecha}', '"basura"'), v);
+  select datos into d from armador_datos where id = 1;
+  if (d->'productos'->0->'presentaciones'->0->>'stock')::numeric <> 8 then raise exception 'FALLO: aceptó stock con una fecha ilegible'; end if;
+end $$;
 do $$ begin perform set_config('test.uid', '', false); end $$;
 reset role;
 
