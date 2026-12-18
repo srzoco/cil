@@ -112,6 +112,12 @@ textarea.field{resize:vertical}
 .picker{min-width:0}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-block:12px}
 .cat-sel{margin-block:10px 12px;font-weight:600}
+.deliv{display:grid;gap:6px;margin-block:4px 10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.deliv .lbl{margin:0}
+.deliv-solo{display:flex;gap:8px;align-items:center;font-size:14px}
+.deliv-solo input{width:18px;height:18px}
+.deliv #dz-lista{justify-self:start}
+.deliv-ir{margin-block:-4px 10px}
 .unir{display:grid;gap:8px;background:var(--surface-2);border:1.5px dashed var(--accent);border-radius:12px;padding:12px 14px;margin-block:4px 14px}
 .unir-t{margin:0;font-size:14px}
 .unir.var{border-style:solid;border-color:var(--line)}
@@ -543,6 +549,8 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     pie: '🚀 ¡Aproveche hoy el {descuento}% de descuento por pagos a BCV!\n*(los precios ya incluyen el descuento)*',
     preguntaVarios: '¿Cuál de estos productos le interesa?',
     pieDivisas: 'Precios exclusivamente para pagos en: Zelle, Banesco Panamá, USDT o cash',
+    delivery: '🚛 Delivery en Caracas\n\n$2 · La Florida, El Bosque\n$3 · San Bernardino, La Castellana, Las Acacias, Las Mercedes\n$4 · Altamira, Chacao, El Rosal, La Candelaria, Los Palos Grandes, Bello Monte, Santa Mónica, Los Ruices, Los Cortijos, La Carlota, Bello Campo, San Román\n$5 · El Marqués, La Urbina, Colinas de Bello Monte, Colinas de San Román\n$6 · El Paraíso, El Cafetal, Terrazas del Club Hípico\n$7 · Terrazas del Ávila\n$8 · La Tahona, Prados del Este\n$10 · Colinas de La Tahona\nLa Miranda · $1 los jueves después de las 6 pm / $7 si es en el momento',
+    deliveryMsg: 'El muchacho nos cobra {precio} por el delivery a {zona}.',
     descuentoDivisas: 50
   };
   // Botones rápidos del editor (también se puede escribir cualquier emoji con el teclado del teléfono).
@@ -662,12 +670,32 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     }
     return ordenarMensaje(out);
   }
+  /* ---------- Delivery por zona (18/12/2026): lista en Ajustes del mensaje; el precio va en $ y sin descuento ----------
+     Líneas «$4 · Chacao, Altamira» (una zona por coma) o «La Miranda · $1 los jueves… / $7 si es en el momento». */
+  function textoDelivery(){ const t = S.ajustes.delivery; return String(t != null ? t : DEF.delivery); }
+  function zonasDelivery(){
+    const out = [];
+    textoDelivery().split('\n').forEach(l => {
+      l = l.trim(); let m;
+      if ((m = l.match(/^(\$\s*[\d.,]+)\s*[·\-–:]\s*(.+)$/))) m[2].split(',').forEach(z => { z = z.trim(); if (z) out.push({ zona: z, precio: m[1].replace(/\s+/g, '') }); });
+      else if ((m = l.match(/^([^$·]+?)\s*[·\-–:]\s*(\$.+)$/))) out.push({ zona: m[1].trim(), precio: m[2].trim() });
+    });
+    return out.sort((a, b) => a.zona.localeCompare(b.zona, 'es'));
+  }
+  function zonaElegida(){ return S.zona ? zonasDelivery().find(z => z.zona === S.zona) || null : null; }
+  function msgSoloDelivery(z){
+    const t = S.ajustes.deliveryMsg != null && String(S.ajustes.deliveryMsg).trim() ? S.ajustes.deliveryMsg : DEF.deliveryMsg;
+    return String(t).split('{precio}').join(z.precio).split('{zona}').join(z.zona);
+  }
+  const soloDelivery = () => !!zonaElegida() && (!selEntries().length || S.soloDelivery);
   function build(){
     const d = disc();
-    const e = selEntries();
+    const e = selEntries(), z = zonaElegida();
+    if (z && (!e.length || S.soloDelivery)) return msgSoloDelivery(z);
     if (!e.length || d == null) return '';
     const st = S.ajustes;
     const parts = e.map(({ p, idxs }) => [p.nombre.trim(), idxs.map(i => lineFor(p, p.presentaciones[i], d)).join('\n')].filter(Boolean).join('\n'));
+    if (z) parts.push(`🚛 Delivery a ${z.zona}: ${z.precio}`);
     let q = '';
     if (e.length > 1) q = st.preguntaVarios != null ? st.preguntaVarios : DEF.preguntaVarios;
     else {
@@ -872,6 +900,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
       <div class="picker">
         <input id="q" class="field" type="search" placeholder="Buscar producto…" autocomplete="off" aria-label="Buscar producto">
         <select id="chips" class="field cat-sel" aria-label="Categoría"></select>
+        <button type="button" class="mini deliv-ir" id="ir-delivery">🚛 Solo delivery</button>
         <div id="plist" class="plist"></div>
       </div>
       <aside class="composer" aria-labelledby="comp-title">
@@ -886,6 +915,12 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
           <button type="button" class="btn ghost" id="clear" disabled>Limpiar</button>
         </div>
         <div id="disc-warn" class="warn" hidden></div>
+        <div class="deliv">
+          <label class="lbl" for="dz">🚛 Delivery</label>
+          <select id="dz" class="field" aria-label="Zona del delivery"></select>
+          <label class="deliv-solo" id="dz-solo-l" hidden><input type="checkbox" id="dz-solo"> Solo el delivery (sin los productos)</label>
+          <button type="button" class="mini" id="dz-lista">Copiar la lista completa</button>
+        </div>
         <div id="selected" class="selected"></div>
         <label for="msg" class="lbl">Vista previa · puedes editarla antes de copiar</label>
         <textarea id="msg" class="bubble" rows="6" placeholder="Toca los productos de la lista y aquí aparece el mensaje listo, con el descuento aplicado."></textarea>
@@ -932,6 +967,12 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
             <textarea id="pie-usd" class="field" rows="2"></textarea>
             <label class="flabel" for="dusd">Descuento para pagos en divisas (%)</label>
             <input id="dusd" class="field" type="text" inputmode="decimal" style="max-width:8em">
+            <label class="flabel" for="deliv-lista">Lista de delivery (en $, sin descuento)</label>
+            <textarea id="deliv-lista" class="field" rows="8"></textarea>
+            <p class="hint">Una línea por precio: «$4 · Chacao, Altamira» (zonas separadas por coma). Para un precio especial: «La Miranda · $1 los jueves… / $7 si es en el momento».</p>
+            <label class="flabel" for="deliv-msg">Mensaje de «Solo el delivery»</label>
+            <input id="deliv-msg" class="field" type="text">
+            <p class="hint">Escribe {precio} y {zona} donde van.</p>
             <button type="button" class="btn primary" id="save-ajustes">Guardar ajustes</button>
           </div>
         </details>
@@ -1162,18 +1203,26 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     const warn = $('#disc-warn');
     if (e.length && d == null && S.tasasListas !== false){ warn.innerHTML = '<span>Las tasas no se actualizaron hoy. Escribe arriba el descuento de hoy para calcular los precios.</span>'; warn.hidden = false; }
     else warn.hidden = true;
+    const zs = zonasDelivery(), dz = $('#dz');
+    if (S.zona && !zs.some(z => z.zona === S.zona)) S.zona = '';
+    const opts = '<option value="">Sin delivery</option>' + zs.map(z => `<option value="${esc(z.zona)}">${esc(z.zona)} · ${esc(z.precio)}</option>`).join('');
+    if (dz.dataset.opts !== opts){ dz.innerHTML = opts; dz.dataset.opts = opts; }
+    dz.value = S.zona || '';
+    $('#dz-solo-l').hidden = !(S.zona && e.length);
+    $('#dz-solo').checked = !!S.soloDelivery;
     const ta = $('#msg');
     const msg = build();
     if (msg !== S.lastGen){ ta.value = msg; S.lastGen = msg; }
     autosize(ta);
     renderCopy();
-    $('#clear').disabled = !S.sel.size;
+    $('#clear').disabled = !S.sel.size && !S.zona;
   }
   function renderCopy(){
     const has = !!$('#msg').value.trim();
     const b = $('#copy');
-    b.disabled = !has || !confirmed();
-    b.textContent = has && !confirmed() ? 'Confirma el descuento primero' : 'Copiar mensaje';
+    const ok = confirmed() || soloDelivery();
+    b.disabled = !has || !ok;
+    b.textContent = has && !ok ? 'Confirma el descuento primero' : 'Copiar mensaje';
   }
 
   function renderBar(){
@@ -1212,6 +1261,8 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     if (document.activeElement !== $('#pv')) $('#pv').value = st.preguntaVarios != null ? st.preguntaVarios : DEF.preguntaVarios;
     if (document.activeElement !== $('#pie-usd')) $('#pie-usd').value = st.pieDivisas != null ? st.pieDivisas : DEF.pieDivisas;
     if (document.activeElement !== $('#dusd')) $('#dusd').value = num(discUsd());
+    if (document.activeElement !== $('#deliv-lista')) $('#deliv-lista').value = textoDelivery();
+    if (document.activeElement !== $('#deliv-msg')) $('#deliv-msg').value = st.deliveryMsg != null ? st.deliveryMsg : DEF.deliveryMsg;
     if (document.activeElement !== $('#dbase')) $('#dbase').value = validPct(st.descuentoBase) ? num(st.descuentoBase) : '';
   }
 
@@ -1702,7 +1753,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
   }
   // Suma 1 a cada producto del mensaje copiado (una vez por mensaje): el bot ofrece primero los más usados
   function contarUso(){
-    if (!SB) return;
+    if (!SB || soloDelivery()) return;
     const ids = selEntries().map(e => e.p.id).sort();
     const k = ids.join(',') + '|' + $('#msg').value;
     if (!ids.length || k === S.contado) return;
@@ -1712,7 +1763,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
   async function copyMsg(){
     const ta = $('#msg');
     const text = ta.value;
-    if (!text.trim() || !confirmed()) return;
+    if (!text.trim() || !(confirmed() || soloDelivery())) return;
     try {
       await navigator.clipboard.writeText(text);
       toast('Mensaje copiado'); contarUso();
@@ -1820,7 +1871,15 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
   });
   $('#msg').addEventListener('input', e => { autosize(e.target); renderCopy(); });
   $('#copy').addEventListener('click', copyMsg);
-  $('#clear').addEventListener('click', () => { S.sel.clear(); stashUI(); setMode('list'); renderPicker(); renderComposer(); renderBar(); });
+  $('#clear').addEventListener('click', () => { S.sel.clear(); S.zona = ''; S.soloDelivery = false; stashUI(); setMode('list'); renderPicker(); renderComposer(); renderBar(); });
+  $('#dz').addEventListener('change', e => { S.zona = e.target.value; if (!S.zona) S.soloDelivery = false; renderComposer(); });
+  $('#dz-solo').addEventListener('change', e => { S.soloDelivery = e.target.checked; renderComposer(); });
+  $('#ir-delivery').addEventListener('click', () => { setMode('msg'); renderComposer(); $('#dz').focus(); });
+  $('#dz-lista').addEventListener('click', async () => {
+    const t = textoDelivery().trim();
+    try { await navigator.clipboard.writeText(t); toast('Lista de delivery copiada'); }
+    catch (_){ const ta = $('#msg'); ta.value = t; S.lastGen = null; ta.focus(); ta.select(); toast('Lista en la vista previa: cópiala con el menú del teléfono'); renderCopy(); }
+  });
   $('#bar-open').addEventListener('click', () => setMode('msg'));
   $('#usd-sw').addEventListener('change', e => {
     S.moneda = e.target.checked ? 'usd' : 'bcv';
@@ -1866,7 +1925,7 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
   $('#clist').addEventListener('click', e => { const b = e.target.closest('[data-edit]'); if (b) openEditor(b.dataset.edit); });
   $('#save-ajustes').addEventListener('click', () => {
     const b = parseNum($('#dbase').value);
-    const aj = Object.assign({}, S.ajustes, { pie: $('#pie').value, preguntaVarios: $('#pv').value.trim(), descuentoBase: validPct(b) ? b : null, pieDivisas: $('#pie-usd').value, descuentoDivisas: validPct(parseNum($('#dusd').value)) ? parseNum($('#dusd').value) : DEF.descuentoDivisas });
+    const aj = Object.assign({}, S.ajustes, { pie: $('#pie').value, preguntaVarios: $('#pv').value.trim(), descuentoBase: validPct(b) ? b : null, pieDivisas: $('#pie-usd').value, descuentoDivisas: validPct(parseNum($('#dusd').value)) ? parseNum($('#dusd').value) : DEF.descuentoDivisas, delivery: $('#deliv-lista').value, deliveryMsg: $('#deliv-msg').value.trim() });
     publishData(nextData({ ajustes: aj }), 'Ajustes guardados');
   });
 
