@@ -117,6 +117,10 @@ textarea.field{resize:vertical}
 .deliv-solo{display:flex;gap:8px;align-items:center;font-size:14px}
 .deliv-solo input{width:18px;height:18px}
 .deliv #dz-lista{justify-self:start}
+.dz-res{display:flex;flex-wrap:wrap;gap:6px}
+.dz-res:empty{display:none}
+.dz-op{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);color:inherit;cursor:pointer}
+.dz-elegida{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;padding:8px 10px;border-radius:10px;background:var(--surface-2)}
 .deliv-ir{margin-block:-4px 10px}
 .unir{display:grid;gap:8px;background:var(--surface-2);border:1.5px dashed var(--accent);border-radius:12px;padding:12px 14px;margin-block:4px 14px}
 .unir-t{margin:0;font-size:14px}
@@ -687,6 +691,14 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     const t = S.ajustes.deliveryMsg != null && String(S.ajustes.deliveryMsg).trim() ? S.ajustes.deliveryMsg : DEF.deliveryMsg;
     return String(t).split('{precio}').join(z.precio).split('{zona}').join(z.zona);
   }
+  // Buscador de zona: sin acentos, todas las palabras; sin escribir no muestra nada (máx. 8)
+  function renderZonas(){
+    const box = $('#dz-res'), q = norm($('#dz').value).split(/[^a-z0-9]+/).filter(Boolean);
+    if (S.zona || !q.length){ box.innerHTML = ''; return; }
+    const r = zonasDelivery().filter(z => { const n = norm(z.zona); return q.every(w => n.includes(w)); }).slice(0, 8);
+    box.innerHTML = r.length ? r.map(z => `<button type="button" class="dz-op" data-zona="${esc(z.zona)}">${esc(z.zona)} · ${esc(z.precio)}</button>`).join('')
+      : '<p class="hint" style="margin:0">No está en la lista. Agrégala en Catálogo → Ajustes del mensaje.</p>';
+  }
   const soloDelivery = () => !!zonaElegida() && (!selEntries().length || S.soloDelivery);
   function build(){
     const d = disc();
@@ -917,7 +929,9 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
         <div id="disc-warn" class="warn" hidden></div>
         <div class="deliv">
           <label class="lbl" for="dz">🚛 Delivery</label>
-          <select id="dz" class="field" aria-label="Zona del delivery"></select>
+          <div id="dz-elegida" class="dz-elegida" hidden><span id="dz-txt"></span><button type="button" class="x" id="dz-quitar" aria-label="Quitar el delivery">×</button></div>
+          <input id="dz" class="field" type="search" placeholder="🔎 Buscar zona (ej.: chacao)" autocomplete="off" aria-label="Buscar zona del delivery">
+          <div id="dz-res" class="dz-res"></div>
           <label class="deliv-solo" id="dz-solo-l" hidden><input type="checkbox" id="dz-solo"> Solo el delivery (sin los productos)</label>
           <button type="button" class="mini" id="dz-lista">Copiar la lista completa</button>
         </div>
@@ -1203,11 +1217,12 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
     const warn = $('#disc-warn');
     if (e.length && d == null && S.tasasListas !== false){ warn.innerHTML = '<span>Las tasas no se actualizaron hoy. Escribe arriba el descuento de hoy para calcular los precios.</span>'; warn.hidden = false; }
     else warn.hidden = true;
-    const zs = zonasDelivery(), dz = $('#dz');
+    const zs = zonasDelivery();
     if (S.zona && !zs.some(z => z.zona === S.zona)) S.zona = '';
-    const opts = '<option value="">Sin delivery</option>' + zs.map(z => `<option value="${esc(z.zona)}">${esc(z.zona)} · ${esc(z.precio)}</option>`).join('');
-    if (dz.dataset.opts !== opts){ dz.innerHTML = opts; dz.dataset.opts = opts; }
-    dz.value = S.zona || '';
+    const z0 = zonaElegida();
+    $('#dz-elegida').hidden = !z0; $('#dz').hidden = !!z0;
+    $('#dz-txt').textContent = z0 ? `${z0.zona} · ${z0.precio}` : '';
+    renderZonas();
     $('#dz-solo-l').hidden = !(S.zona && e.length);
     $('#dz-solo').checked = !!S.soloDelivery;
     const ta = $('#msg');
@@ -1872,7 +1887,9 @@ if (typeof module !== 'undefined') module.exports = BarqueroImport;
   $('#msg').addEventListener('input', e => { autosize(e.target); renderCopy(); });
   $('#copy').addEventListener('click', copyMsg);
   $('#clear').addEventListener('click', () => { S.sel.clear(); S.zona = ''; S.soloDelivery = false; stashUI(); setMode('list'); renderPicker(); renderComposer(); renderBar(); });
-  $('#dz').addEventListener('change', e => { S.zona = e.target.value; if (!S.zona) S.soloDelivery = false; renderComposer(); });
+  $('#dz').addEventListener('input', renderZonas);
+  $('#dz-res').addEventListener('click', e => { const b = e.target.closest('[data-zona]'); if (!b) return; S.zona = b.dataset.zona; $('#dz').value = ''; renderComposer(); });
+  $('#dz-quitar').addEventListener('click', () => { S.zona = ''; S.soloDelivery = false; renderComposer(); $('#dz').focus(); });
   $('#dz-solo').addEventListener('change', e => { S.soloDelivery = e.target.checked; renderComposer(); });
   $('#ir-delivery').addEventListener('click', () => { setMode('msg'); renderComposer(); $('#dz').focus(); });
   $('#dz-lista').addEventListener('click', async () => {

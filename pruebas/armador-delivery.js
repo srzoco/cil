@@ -25,10 +25,13 @@ const BASE = process.env.BASE || 'http://localhost:8765';
   await p.reload(); await p.waitForTimeout(1500);
   // 1) sin productos: «Solo delivery» → mensaje del muchacho, se puede copiar aunque no haya descuento confirmado
   await p.click('#ir-delivery'); await p.waitForTimeout(200);
-  const ops = await p.locator('#dz option').allInnerTexts();
-  if (!ops.includes('Santa Paula · $6')) fallas.push('Falta Santa Paula');
-  if (!ops.includes('Chacao · $4') || !ops.some(o => o.startsWith('La Miranda · $1 los jueves'))) fallas.push('Zonas: ' + ops.join(' | '));
-  await p.selectOption('#dz', 'Chacao'); await p.waitForTimeout(150);
+  const zonas = async q => { await p.fill('#dz', q); await p.waitForTimeout(100); return p.locator('#dz-res .dz-op').allInnerTexts(); };
+  if ((await zonas('santa paula')).join('|') !== 'Santa Paula · $6') fallas.push('Buscar «santa paula»');
+  if (!(await zonas('miranda')).some(o => o.startsWith('La Miranda · $1 los jueves'))) fallas.push('Buscar «miranda»');
+  if (!/No está en la lista/.test(await (await zonas('zzz'), p.locator('#dz-res').innerText()))) fallas.push('Sin resultados no avisa');
+  await zonas('chac');
+  await p.click('#dz-res [data-zona="Chacao"]'); await p.waitForTimeout(150);
+  if (await p.locator('#dz-txt').innerText() !== 'Chacao · $4') fallas.push('Zona elegida: ' + await p.locator('#dz-txt').innerText());
   let m = await p.inputValue('#msg');
   if (m !== 'El muchacho nos cobra $4 por el delivery a Chacao.') fallas.push('Solo delivery: ' + m);
   if (await p.locator('#copy').isDisabled()) fallas.push('No deja copiar el delivery solo');
@@ -50,8 +53,9 @@ const BASE = process.env.BASE || 'http://localhost:8765';
   await p.click('#save-ajustes'); await p.waitForTimeout(900);
   if (!guardado || guardado.p_datos.ajustes.delivery !== '$9 · Baruta') fallas.push('No guardó la lista');
   await p.click('#tab-armar'); await p.waitForTimeout(200);
-  const ops2 = await p.locator('#dz option').allInnerTexts();
-  if (ops2.join('|') !== 'Sin delivery|Baruta · $9') fallas.push('Zonas después de guardar: ' + ops2.join('|'));
+  // la zona elegida (Chacao) ya no está en la lista nueva: se quita sola
+  if (!(await p.locator('#dz-elegida').isHidden())) fallas.push('Quedó una zona que ya no está');
+  if ((await zonas('bar')).join('|') !== 'Baruta · $9') fallas.push('Zonas después de guardar');
   const w = await p.evaluate(() => document.documentElement.scrollWidth); if (w > 361) fallas.push('Se sale de la pantalla: ' + w);
   await b.close();
   if (fallas.length) { console.error('FALLAS (' + fallas.length + '):\n- ' + fallas.join('\n- ')); process.exit(1); }
