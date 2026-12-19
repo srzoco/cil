@@ -14,7 +14,7 @@ const BASE = process.env.BASE || 'http://localhost:8765';
   await p.route('**/config.js', r => r.fulfill({ contentType: 'application/javascript', body: 'window.BARQUERO_CONFIG={supabaseUrl:"http://sb.test",supabaseKey:"k"};' }));
   await p.route('http://sb.test/**', async r => {
     const u = r.request().url();
-    if (u.includes('armador_datos')) return r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ datos, editado_en: '2026-12-18T00:00:00Z', descuento_manual: 40, descuento_fecha: new Date().toISOString().slice(0, 10) }]) });
+    if (u.includes('armador_datos')) return r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ datos, editado_en: '2026-12-18T00:00:00Z', descuento_manual: 40, descuento_fecha: new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10), descuento_en: new Date().toISOString() }]) });
     if (u.includes('rpc/es_admin')) return r.fulfill({ contentType: 'application/json', body: 'true' });
     if (u.includes('rpc/guardar_armador')) { guardado = JSON.parse(r.request().postData()); datos = guardado.p_datos; return r.fulfill({ contentType: 'application/json', body: '"2026-12-18T13:00:00Z"' }); }
     return r.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"no"}' });
@@ -26,6 +26,7 @@ const BASE = process.env.BASE || 'http://localhost:8765';
   // 1) sin productos: «Solo delivery» → mensaje del muchacho, se puede copiar aunque no haya descuento confirmado
   await p.click('#ir-delivery'); await p.waitForTimeout(200);
   const ops = await p.locator('#dz option').allInnerTexts();
+  if (!ops.includes('Santa Paula · $6')) fallas.push('Falta Santa Paula');
   if (!ops.includes('Chacao · $4') || !ops.some(o => o.startsWith('La Miranda · $1 los jueves'))) fallas.push('Zonas: ' + ops.join(' | '));
   await p.selectOption('#dz', 'Chacao'); await p.waitForTimeout(150);
   let m = await p.inputValue('#msg');
