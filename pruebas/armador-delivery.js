@@ -27,6 +27,7 @@ const BASE = process.env.BASE || 'http://localhost:8765';
   await p.click('#ir-delivery'); await p.waitForTimeout(200);
   const zonas = async q => { await p.fill('#dz', q); await p.waitForTimeout(100); return p.locator('#dz-res .dz-op').allInnerTexts(); };
   if ((await zonas('santa paula')).join('|') !== 'Santa Paula · $6') fallas.push('Buscar «santa paula»');
+  if ((await zonas('california sur')).join('|') !== 'La California Sur · $6') fallas.push('Buscar «california sur»');
   if ((await zonas('dos caminos')).join('|') !== 'Los Dos Caminos · $4') fallas.push('Buscar «dos caminos»');
   if ((await zonas('chaguaramos')).join('|') !== 'Colinas de Los Chaguaramos · $4') fallas.push('Buscar «chaguaramos»');
   if (!(await zonas('miranda')).some(o => o.startsWith('La Miranda · $1 los jueves'))) fallas.push('Buscar «miranda»');
